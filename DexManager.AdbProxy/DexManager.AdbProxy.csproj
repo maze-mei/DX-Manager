@@ -28,7 +28,9 @@
     <Prefer32Bit>false</Prefer32Bit>
     <DebugType>pdbonly</DebugType>
     <Optimize>true</Optimize>
-    <OutputPath>..\DexManager\bin\Release\tools\adb-proxy\</OutputPath>
+    <OutputPath Condition="'$(PlatformTarget)' != 'arm64'">..\DexManager\bin\Release\tools\adb-proxy\</OutputPath>
+    <OutputPath Condition="'$(PlatformTarget)' == 'arm64'">..\DexManager\bin\Release-arm64\tools\adb-proxy\</OutputPath>
+    <IntermediateOutputPath Condition="'$(PlatformTarget)' == 'arm64'">obj\Release-arm64\</IntermediateOutputPath>
     <DefineConstants>TRACE</DefineConstants>
     <WarningLevel>4</WarningLevel>
   </PropertyGroup>

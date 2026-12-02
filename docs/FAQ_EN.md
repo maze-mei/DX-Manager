@@ -315,7 +315,7 @@ launch it again from DeX, or try DX Manager's **Force-stop selected app** option
 If it still opens on the phone, the app may not support launching on a
 secondary display and DX Manager may not be able to override that behavior.
 
-## Q22. The mouse cannot leave the DeX window.
+## Q22. The pointer is captured or the touchscreen does not work in DeX.
 
 When **HID mouse (`-M`)** is enabled, scrcpy sends the mouse as if it were
 physically connected to Android, so the pointer is captured by the scrcpy
@@ -325,6 +325,9 @@ To move the pointer freely between Windows and DeX, disable HID mouse and
 reopen the DeX or single-app window. In this mode the mouse behaves more like
 touch input than a regular hardware mouse. For example, a side button may open
 Recent Apps and holding the left button may act as a touchscreen long press.
+
+For direct touchscreen input, disable HID mouse and restart the window.
+New settings on a Windows PC with an available touchscreen start with HID mouse off.
 
 ## Q23. Why is the Companion install or permission button disabled?
 

@@ -2,7 +2,8 @@
 
 ## English
 
-The Windows project uses WinForms, .NET Framework 4.6.2 and x64. Install
+The Windows project uses WinForms and targets .NET Framework 4.6.2. The
+default build is x64. Install
 MSBuild with the .NET Framework 4.6.2 targeting pack. The source tree
 contains the pinned scrcpy 5.0.1 runtime, Native DeX helper JAR and signed
 Companion 3.0.0 snapshot.
@@ -21,6 +22,13 @@ DX-Manager-win-x64.zip in the repository's dist directory, with a
 DX Manager v3.0.1 folder inside. Use -OutputRoot for an empty destination
 elsewhere. The ZIP includes runtime files, license texts and a short README.
 The full guides and FAQ are embedded in the executable.
+
+To build and package for Windows 11 ARM64 with .NET Framework 4.8.1, run
+`./scripts/Build-FinalRelease.ps1 -Architecture arm64` in Visual Studio 2022
+Developer PowerShell with the same .NET Framework 4.6.2 references. The app
+and proxy build to `DexManager/bin/Release-arm64`. Packaging checks the
+official ARM64 scrcpy ZIP against its pinned SHA-256 and creates
+`DX-Manager-win-arm64.zip`. The bundled x86 ADB runs under emulation.
 
 If MSBuild needs a reference assembly location, pass
 /p:TargetFrameworkRootPath= followed by the root that contains
@@ -50,9 +58,16 @@ macOS has a separate build. [macOS guide](MACOS_GUIDE.md)
 
 ## 한국어
 
-Windows판은 WinForms, .NET Framework 4.6.2, x64를 사용합니다. MSBuild와
+Windows판은 WinForms와 .NET Framework 4.6.2를 대상으로 하며 기본 빌드는 x64입니다. MSBuild와
 .NET Framework 4.6.2 대상 지정 팩을 설치하세요. scrcpy 5.0.1, 네이티브 DeX
 보조 프로그램 JAR, 서명된 공용 Companion 3.0.0은 소스에 포함돼 있습니다.
+
+Windows 11 ARM64와 .NET Framework 4.8.1용 패키지는 Visual Studio 2022
+개발자 PowerShell에서 `./scripts/Build-FinalRelease.ps1 -Architecture arm64`로
+만듭니다. 같은 .NET Framework 4.6.2 참조 어셈블리를 사용합니다. 본체와
+프록시는 `DexManager/bin/Release-arm64`에 빌드됩니다. 스크립트는 공식 ARM64
+scrcpy ZIP의 SHA-256을 검증하고 `DX-Manager-win-arm64.zip`을 만듭니다.
+번들 x86 ADB는 Windows 에뮬레이션으로 동작합니다.
 
 저장소 루트에서 다음 명령으로 빌드하고 포장합니다.
 

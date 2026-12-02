@@ -159,7 +159,10 @@ namespace DexManager.Forms
                 options[index].Parent = _optionsCard;
                 options[index].Font = UiFonts.Pixels(14F);
                 ((ThemedCheckBox)options[index]).Symbol = symbols[index];
-                _deviceTabToolTip.SetToolTip(options[index], options[index].Text);
+                var description = options[index] == _useHidMouseBox
+                    ? LocalizationService.Get("Main.HidMouseHint")
+                    : options[index].Text;
+                _deviceTabToolTip.SetToolTip(options[index], description);
                 options[index].Text = System.Text.RegularExpressions.Regex.Replace(options[index].Text, @"\s+\(-[^)]*\)$", string.Empty);
             }
             foreach (var control in new Control[] { _startAppBox, _loadAppsButton, _appProfileButton,

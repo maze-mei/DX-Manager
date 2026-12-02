@@ -32,7 +32,9 @@
     <Prefer32Bit>false</Prefer32Bit>
     <DebugType>pdbonly</DebugType>
     <Optimize>true</Optimize>
-    <OutputPath>bin\Release\</OutputPath>
+    <OutputPath Condition="'$(PlatformTarget)' != 'arm64'">bin\Release\</OutputPath>
+    <OutputPath Condition="'$(PlatformTarget)' == 'arm64'">bin\Release-arm64\</OutputPath>
+    <IntermediateOutputPath Condition="'$(PlatformTarget)' == 'arm64'">obj\Release-arm64\</IntermediateOutputPath>
     <DefineConstants>TRACE</DefineConstants>
     <ErrorReport>prompt</ErrorReport>
     <WarningLevel>4</WarningLevel>
@@ -301,7 +303,7 @@
     <Content Include="config\README.txt">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
-    <Content Include="tools\scrcpy\**\*.*">
+    <Content Include="tools\scrcpy\**\*.*" Condition="'$(PlatformTarget)' != 'arm64'">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="tools\adb\**\*.*">

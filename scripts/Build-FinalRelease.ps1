@@ -1,7 +1,8 @@
 param(
     [switch]$SkipBuild,
     [string]$OutputRoot = '',
-    [string]$TargetFrameworkRootPath = ''
+    [string]$TargetFrameworkRootPath = '',
+    [ValidateSet('x64', 'arm64')][string]$Architecture = 'x64'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -11,10 +12,11 @@ $versionMatch = [regex]::Match($assemblyInfo, 'AssemblyInformationalVersion\("([
 if (!$versionMatch.Success) { throw 'A valid AssemblyInformationalVersion was not found.' }
 $version = $versionMatch.Groups[1].Value
 $folder = "DX Manager v$version"
+if ($Architecture -eq 'arm64') { $folder += ' ARM64' }
 if (!$OutputRoot) { $OutputRoot = Join-Path $repo 'dist' }
 $dist = [IO.Path]::GetFullPath($OutputRoot)
 $target = Join-Path $dist $folder
-$archive = Join-Path $dist 'DX-Manager-win-x64.zip'
+$archive = Join-Path $dist "DX-Manager-win-$Architecture.zip"
 
 foreach ($path in @($target, $archive)) {
     if (Test-Path -LiteralPath $path) {
@@ -28,6 +30,7 @@ $packageParameters = @{
     OutputRoot = $dist
     PackageDirectoryName = $folder
     TargetFrameworkRootPath = $TargetFrameworkRootPath
+    Architecture = $Architecture
     CompanionSharedRoot = Join-Path $repo 'companion'
 }
 & (Join-Path $PSScriptRoot 'Package-Release.ps1') @packageParameters

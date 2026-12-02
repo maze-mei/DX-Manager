@@ -5,7 +5,8 @@ param(
     [switch]$NoArchive,
     [string]$TargetFrameworkRootPath = "",
     [string]$OutputRoot = "",
-    [ValidateNotNullOrEmpty()][string]$PackageDirectoryName = "DX Manager"
+    [ValidateNotNullOrEmpty()][string]$PackageDirectoryName = "DX Manager",
+    [ValidateSet('x64', 'arm64')][string]$Architecture = 'x64'
 )
 
 $ErrorActionPreference = "Stop"
@@ -13,6 +14,12 @@ $ErrorActionPreference = "Stop"
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
 $solutionPath = Join-Path $repoRoot "DexManager.sln"
 $releaseRoot = Join-Path $repoRoot "DexManager\bin\Release"
+if ($Architecture -eq 'arm64') {
+    $releaseRoot += '-arm64'
+    if (!$PSBoundParameters.ContainsKey('PackageDirectoryName')) {
+        $PackageDirectoryName += ' ARM64'
+    }
+}
 $distRoot = if ([string]::IsNullOrWhiteSpace($OutputRoot)) {
     Join-Path $repoRoot "dist"
 } else { [IO.Path]::GetFullPath($OutputRoot) }
@@ -104,12 +111,16 @@ if ($releaseAdbProcesses -and (Test-Path -LiteralPath $releaseAdbPath)) {
 
 if (!$SkipBuild) {
     $msbuild = Find-MSBuild
+    $buildProject = if ($Architecture -eq 'arm64') {
+        Join-Path $repoRoot 'DexManager\DexManager.csproj'
+    } else { $solutionPath }
     $arguments = @(
-        $solutionPath,
+        $buildProject,
         "/t:Rebuild",
         "/p:Configuration=Release",
         "/m"
     )
+    if ($Architecture -eq 'arm64') { $arguments += '/p:PlatformTarget=arm64' }
     $frameworkRoot = $TargetFrameworkRootPath
     if ([string]::IsNullOrWhiteSpace($frameworkRoot)) {
         $frameworkRoot = $env:DXM_TARGET_FRAMEWORK_ROOT
@@ -134,7 +145,9 @@ if (!$SkipBuild) {
     }
 }
 
-& (Join-Path $PSScriptRoot 'Sync-ScrcpyRuntime.ps1') -DestinationRoot (Join-Path $releaseRoot 'tools\scrcpy')
+if ($Architecture -eq 'x64') {
+    & (Join-Path $PSScriptRoot 'Sync-ScrcpyRuntime.ps1') -DestinationRoot (Join-Path $releaseRoot 'tools\scrcpy')
+}
 
 $requiredOutput = @(
     "DXManager.exe",
@@ -182,6 +195,7 @@ $requiredFiles = @(
     "tools\native-dex\dxm-native-dex.jar"
 )
 foreach ($item in $requiredFiles) {
+    if ($Architecture -eq 'arm64' -and $item.StartsWith('tools\scrcpy\')) { continue }
     $path = Join-Path $releaseRoot $item
     if (!(Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "Required Release file is missing: $path"
@@ -221,6 +235,12 @@ if ($Version -notmatch '^[0-9A-Za-z][0-9A-Za-z._-]*$') {
 
 $builtVersion = (Get-Item -LiteralPath (Join-Path $releaseRoot 'DXManager.exe')).VersionInfo.ProductVersion
 if ($builtVersion -ne $Version) { throw "The compiled executable reports $builtVersion, expected $Version." }
+$expectedMachine = if ($Architecture -eq 'arm64') { 0xaa64 } else { 0x8664 }
+foreach ($relative in @('DXManager.exe', 'tools\adb-proxy\DXMAdbProxy.exe')) {
+    $bytes = [IO.File]::ReadAllBytes((Join-Path $releaseRoot $relative))
+    $machine = [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 60) + 4)
+    if ($machine -ne $expectedMachine) { throw "$relative was not built for $Architecture." }
+}
 $nativeHelper = Join-Path $releaseRoot 'tools\native-dex\dxm-native-dex.jar'
 if ((Get-FileHash -LiteralPath $nativeHelper -Algorithm SHA256).Hash -ne $nativeInfo.Sha256) {
     throw 'Native DeX helper does not match the pinned build metadata.'
@@ -232,7 +252,7 @@ if ((Get-FileHash -LiteralPath $nativeLicense).Hash -ne
 }
 
 # Keep the asset name stable for GitHub /releases/latest/download links.
-$zipPath = Join-Path $distRoot "DX-Manager-win-x64.zip"
+$zipPath = Join-Path $distRoot "DX-Manager-win-$Architecture.zip"
 Assert-ChildPath $distRoot $packageRoot
 Assert-ChildPath $distRoot $zipPath
 
@@ -249,18 +269,27 @@ if (Test-Path -LiteralPath $packageRoot) {
 if (!$NoArchive -and (Test-Path -LiteralPath $zipPath)) {
     Remove-Item -LiteralPath $zipPath -Force
 }
-New-Item -ItemType Directory -Path $packageRoot -Force | Out-Null
-$packageConfig = Join-Path $packageRoot "config"
-New-Item -ItemType Directory -Path $packageConfig -Force | Out-Null
-Copy-Item -LiteralPath (Join-Path $repoRoot "DexManager\config\README.txt") `
-    -Destination $packageConfig
-
 # Copy only runtime files and required notices; never recurse through build output.
 $runtimePin = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'scrcpy-runtime.json') -Raw | ConvertFrom-Json
-$payloadFiles = @('DXManager.exe', 'DXManager.exe.config') + $requiredFiles + @(
-    $runtimePin.Files | Where-Object {$_.Name -notin @('open_a_terminal_here.bat','scrcpy-noconsole.vbs')} |
-        ForEach-Object { 'tools\scrcpy\' + $_.Name }
-)
+$scrcpyFiles = @($runtimePin.Files | Where-Object {
+    $_.Name -notin @('open_a_terminal_here.bat','scrcpy-noconsole.vbs')
+} | ForEach-Object { $_.Name })
+$payloadFiles = @('DXManager.exe', 'DXManager.exe.config') + $requiredFiles
+if ($Architecture -eq 'arm64') {
+    $payloadFiles = @($payloadFiles | Where-Object { !$_.StartsWith('tools\scrcpy\') })
+    $runtimeParameters = @{
+        Version = $runtimePin.Version
+        FileNames = $scrcpyFiles
+        DestinationRoot = Join-Path $packageRoot 'tools\scrcpy'
+    }
+    & (Join-Path $PSScriptRoot 'Copy-Arm64ScrcpyRuntime.ps1') @runtimeParameters
+} else {
+    $payloadFiles += @($scrcpyFiles | ForEach-Object { 'tools\scrcpy\' + $_ })
+}
+$packageConfig = Join-Path $packageRoot "config"
+New-Item -ItemType Directory -Path $packageConfig -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $repoRoot "DexManager\config\README.txt") -Destination $packageConfig
+
 foreach ($relative in ($payloadFiles | Sort-Object -Unique)) {
     $target = Join-Path $packageRoot $relative
     Assert-ChildPath $packageRoot $target
@@ -295,6 +324,15 @@ foreach ($markdownPath in $packageMarkdownFiles) {
     $markdown = $markdown.Replace('{{VERSION}}', $Version).
         Replace('{{SCRCPY_VERSION}}', $runtimePin.Version).
         Replace('{{COMPANION_VERSION}}', $companionRelease.VersionName)
+    $requirements = if ($Architecture -eq 'arm64') {
+        @('Windows 11 ARM64 with .NET Framework 4.8.1. The bundled x86 ADB runs under emulation.',
+          'Windows 11 ARM64와 .NET Framework 4.8.1이 필요합니다. 번들 x86 ADB는 에뮬레이션으로 동작합니다.')
+    } else {
+        @('Windows x64 7 SP1, 8.1, 10 or 11 with .NET Framework 4.6.2 or later.',
+          '64비트 Windows 7 SP1, 8.1, 10 또는 11과 .NET Framework 4.6.2 이상이 필요합니다.')
+    }
+    $markdown = $markdown.Replace('{{WINDOWS_REQUIREMENTS_EN}}', $requirements[0]).
+        Replace('{{WINDOWS_REQUIREMENTS_KO}}', $requirements[1])
     $markdown = $markdown.Replace(
         "DexManager/licenses/THIRD_PARTY_NOTICES.md",
         "licenses/THIRD_PARTY_NOTICES.md")
