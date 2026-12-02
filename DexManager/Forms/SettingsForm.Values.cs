@@ -182,7 +182,7 @@ namespace DexManager.Forms
             var previousTheme = _settings.Theme;
             try
             {
-                var defaults = AppSettings.CreateDefault();
+                var defaults = SettingsService.CreateDefaultSettings();
                 _settingsService.SaveAndApply(_settings, defaults);
             }
             catch (Exception ex)

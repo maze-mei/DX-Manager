@@ -34,6 +34,7 @@
   <data name="Main.ScreenOff" xml:space="preserve"><value>Turn phone screen off (-S)</value></data>
   <data name="Main.HidKeyboard" xml:space="preserve"><value>HID keyboard (-K)</value></data>
   <data name="Main.HidMouse" xml:space="preserve"><value>HID mouse (-M)</value></data>
+  <data name="Main.HidMouseHint" xml:space="preserve"><value>For touchscreen input, turn off HID mouse and reopen the DeX or app window.</value></data>
   <data name="Main.ForceStop" xml:space="preserve"><value>Force-stop selected app</value></data>
   <data name="Main.DpiMinimum" xml:space="preserve"><value>DPI cannot be set below {0}. The previous value has been restored.</value></data>
   <data name="Main.ResolutionMaximum" xml:space="preserve"><value>{0} cannot exceed {1}. The previous value has been restored.</value></data>

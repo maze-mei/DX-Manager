@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Runtime.Serialization.Json;
 using System.Text;
 using DexManager.Models;
@@ -8,6 +9,10 @@ namespace DexManager.Services
 {
     public sealed class SettingsService
     {
+        private const int SmDigitizer = 94;
+        private const int NidIntegratedTouch = 0x01;
+        private const int NidExternalTouch = 0x02;
+        private const int NidReady = 0x80;
         private readonly LogService _logService;
         private readonly object _saveSync = new object();
 
@@ -34,6 +39,24 @@ namespace DexManager.Services
 
         public string BaseDirectory { get; private set; }
         public string SettingsFilePath { get; private set; }
+
+        [DllImport("user32.dll")]
+        private static extern int GetSystemMetrics(int index);
+
+        internal static AppSettings CreateDefaultSettings()
+        {
+            var settings = AppSettings.CreateDefault();
+            var digitizer = GetSystemMetrics(SmDigitizer);
+            if ((digitizer & NidReady) != 0 &&
+                (digitizer & (NidIntegratedTouch | NidExternalTouch)) != 0)
+            {
+                // scrcpy's HID mouse mode does not forward touchscreen input.
+                settings.Scrcpy.UseHidMouse = false;
+                foreach (var slot in settings.SingleWindowSlots)
+                    slot.UseHidMouse = false;
+            }
+            return settings;
+        }
 
         public AppSettings Load()
         {
@@ -99,7 +122,7 @@ namespace DexManager.Services
                         else
                         {
                             ThrowIfUnsupportedSchema(recoveryException);
-                            var defaults = AppSettings.CreateDefault();
+                            var defaults = CreateDefaultSettings();
                             LocalizationService.Apply(defaults.Language);
                             Save(defaults);
                             _logService.Info(LocalizationService.Format(
