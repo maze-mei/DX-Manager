@@ -21,10 +21,13 @@ namespace DexManager.Services
         private readonly CaptureCoordinator _captureCoordinator;
         private readonly Action _showMainWindow;
         private readonly LogService _logService;
+        private readonly Action<bool> _setAutoHide;
         private readonly System.Windows.Forms.Timer _timer;
         private readonly Dictionary<string, MiniControlBarForm> _bars =
             new Dictionary<string, MiniControlBarForm>(
                 StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, DateTime> _lastPointerNear =
+            new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         private bool _usbConnected, _wifiConnected;
         private bool _started;
         private bool _disposed;
@@ -36,9 +39,11 @@ namespace DexManager.Services
             CaptureCoordinator captureCoordinator,
             Action showMainWindow,
             LogService logService,
-            AdbService powerAdb = null)
+            AdbService powerAdb = null,
+            Action<bool> setAutoHide = null)
         {
             _powerAdb=powerAdb;
+            _setAutoHide = setAutoHide;
             _settings = settings ?? throw new ArgumentNullException("settings");
             _scrcpyService = scrcpyService ??
                 throw new ArgumentNullException("scrcpyService");
@@ -55,6 +60,8 @@ namespace DexManager.Services
                 Interval = FollowIntervalMs
             };
             _timer.Tick += Timer_Tick;
+            _captureCoordinator.CaptureStarting += CaptureStarting;
+            _captureCoordinator.CaptureModeStarted += CaptureStarting;
         }
 
         internal void Start()
@@ -81,6 +88,13 @@ namespace DexManager.Services
         {
             if (_disposed) return;
             CloseAll();
+            Synchronize();
+        }
+
+        internal void RefreshAutoHide()
+        {
+            foreach (var bar in _bars.Values)
+                bar.SetAutoHide(_settings.Features.MiniControlBarAutoHide);
             Synchronize();
         }
 
@@ -140,6 +154,8 @@ namespace DexManager.Services
             _timer.Stop();
             _timer.Tick -= Timer_Tick;
             _timer.Dispose();
+            _captureCoordinator.CaptureStarting -= CaptureStarting;
+            _captureCoordinator.CaptureModeStarted -= CaptureStarting;
             CloseAll();
         }
 
@@ -151,6 +167,11 @@ namespace DexManager.Services
         private void Synchronize()
         {
             if (_disposed) return;
+            if (_captureCoordinator.ShouldHideControls)
+            {
+                CaptureStarting(this, EventArgs.Empty);
+                return;
+            }
             if (!_settings.Features.MiniControlBarEnabled)
             {
                 CloseAll();
@@ -163,6 +184,9 @@ namespace DexManager.Services
                 EnsureBar(item.Key, item.Value);
 
             var foreground = NativeMethods.GetForegroundWindow();
+            var cursor = new NativeCursorInfo { Size = Marshal.SizeOf(typeof(NativeCursorInfo)) };
+            var cursorVisible = NativeMethods.GetCursorInfo(ref cursor) && (cursor.Flags & 1) != 0;
+            var pointer = new Point(cursor.Position.X, cursor.Position.Y);
             var scrcpyForeground = false;
             foreach (var handle in desired.Values)
             {
@@ -184,13 +208,40 @@ namespace DexManager.Services
                     !NativeMethods.IsIconic(target);
                 if (!canShow)
                 {
+                    _lastPointerNear.Remove(item.Key);
                     if (item.Value.Visible) item.Value.Hide();
                     continue;
                 }
 
-                PositionBar(item.Value, target);
+                var clientBounds = PositionBar(item.Value, target);
+                if (clientBounds.IsEmpty)
+                {
+                    if (item.Value.Visible) item.Value.Hide();
+                    continue;
+                }
+                if (_settings.Features.MiniControlBarAutoHide)
+                {
+                    var now = DateTime.UtcNow;
+                    var nearby = cursorVisible && foreground == target && IsPointerNearBar(
+                        clientBounds, item.Value.Bounds, _settings.Features.MiniControlBarSide, pointer, _settings.Features.MiniControlBarInsideWindow);
+                    if (nearby) _lastPointerNear[item.Key] = now;
+                    DateTime lastNear;
+                    var keepVisible = item.Value.Visible && _lastPointerNear.TryGetValue(item.Key, out lastNear) &&
+                        (now - lastNear).TotalMilliseconds < 500;
+                    if (!cursorVisible || foreground != target || (!nearby && !keepVisible))
+                    {
+                        if (item.Value.Visible) item.Value.Hide();
+                        continue;
+                    }
+                }
                 if (!item.Value.Visible)
                     item.Value.Show(new WindowHandleOwner(target));
+                try { item.Value.PresentLayeredSurface(); }
+                catch (System.ComponentModel.Win32Exception error)
+                {
+                    item.Value.UseOpaqueSurface();
+                    _logService.Warning(LocalizationService.Format("Log.MiniBar.TransparencyFailed", error.Message));
+                }
             }
         }
 
@@ -198,6 +249,7 @@ namespace DexManager.Services
         {
             var desired = new Dictionary<string, IntPtr>(
                 StringComparer.OrdinalIgnoreCase);
+            AddWindow(desired, "mirror", _singleWindowService.MirrorHandle);
             AddWindow(desired, "dex", _scrcpyService.MainWindowHandle);
             for (var slot = 1; slot <= 3; slot++)
             {
@@ -232,13 +284,19 @@ namespace DexManager.Services
                 _bars.Remove(key);
             }
 
-            var bar = new MiniControlBarForm(
-                target,
-                _settings.Theme,
-                _settings.KeyMappings.CaptureHotkey);
+            var bar = CreateMiniBar(_settings, target);
             bar.SetConnectionState(_usbConnected, _wifiConnected);
+            bar.SetAutoHide(_settings.Features.MiniControlBarAutoHide);
             bar.CommandRequested += Bar_CommandRequested;
+            bar.AutoHideChanged += Bar_AutoHideChanged;
             _bars[key] = bar;
+        }
+
+        internal static MiniControlBarForm CreateMiniBar(AppSettings settings, IntPtr target)
+        {
+            // Keep the light renderer available for later; runtime mini bars use their own dark palette.
+            return new MiniControlBarForm(target, AppTheme.Dark, settings.KeyMappings.CaptureHotkey,
+                settings.Features.MiniControlBarInsideWindow);
         }
 
         private void RemoveMissingBars(
@@ -258,22 +316,31 @@ namespace DexManager.Services
             {
                 CloseBar(_bars[key]);
                 _bars.Remove(key);
+                _lastPointerNear.Remove(key);
             }
         }
 
-        private void PositionBar(
+        private Rectangle PositionBar(
             MiniControlBarForm bar,
             IntPtr target)
         {
             NativeRect rect;
-            if (!TryGetVisibleWindowRect(target, out rect)) return;
+            if (!TryGetVisibleWindowRect(target, out rect)) return Rectangle.Empty;
             var workArea = Screen.FromHandle(target).WorkingArea;
+            NativeRect client;
+            var origin = new NativePoint();
+            var clientArea = NativeMethods.GetClientRect(target, out client) &&
+                NativeMethods.ClientToScreen(target, ref origin)
+                ? new Rectangle(origin.X, origin.Y, client.Right, client.Bottom)
+                : Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
+            var inside = _settings.Features.MiniControlBarInsideWindow;
+            var available = workArea;
             var leftSide =
                 _settings.Features.MiniControlBarSide ==
                     MiniControlBarSide.Left;
-            var x = leftSide
-                ? rect.Left - bar.Width - BarGap
-                : rect.Right + BarGap;
+            var x = inside
+                ? (leftSide ? clientArea.Left + BarGap : clientArea.Right - bar.Width - BarGap)
+                : (leftSide ? rect.Left - bar.Width - BarGap : rect.Right + BarGap);
 
             if (x < workArea.Left ||
                 x + bar.Width > workArea.Right)
@@ -283,14 +350,39 @@ namespace DexManager.Services
                     : rect.Right - bar.Width - BarGap;
             }
             x = Math.Max(
-                workArea.Left,
-                Math.Min(workArea.Right - bar.Width, x));
+                available.Left,
+                Math.Min(available.Right - bar.Width, x));
             var y = GetClientTop(target, rect.Top + 10);
             y = Math.Max(
-                workArea.Top,
-                Math.Min(workArea.Bottom - bar.Height, y));
+                available.Top,
+                Math.Min(available.Bottom - bar.Height, y));
             var location = new Point(x, y);
             if (bar.Location != location) bar.Location = location;
+            return clientArea;
+        }
+
+        internal static bool IsPointerNearBar(Rectangle client, Rectangle bar,
+            MiniControlBarSide side, Point pointer, bool inside)
+        {
+            var inward = inside ? Math.Max(80, bar.Width + 30) : 12;
+            var edge = new Rectangle(side == MiniControlBarSide.Left ? client.Left - 12 : client.Right - inward,
+                client.Top, inward + 12, client.Height);
+            bar.Inflate(8, 8);
+            return edge.Contains(pointer) || bar.Contains(pointer);
+        }
+
+        private void CaptureStarting(object sender, EventArgs e)
+        {
+            foreach (var bar in _bars.Values)
+                if (!bar.IsDisposed && bar.Visible) bar.Hide();
+        }
+
+        private void Bar_AutoHideChanged(object sender, EventArgs e)
+        {
+            var bar = (MiniControlBarForm)sender;
+            if (_setAutoHide != null) _setAutoHide(bar.AutoHideEnabled);
+            else _settings.Features.MiniControlBarAutoHide = bar.AutoHideEnabled;
+            RefreshAutoHide();
         }
 
         private static int GetClientTop(
@@ -350,9 +442,13 @@ namespace DexManager.Services
                 switch (e.Command)
                 {
                     case MiniControlBarCommand.ScreenOff:
+                        if (_scrcpyService.PhoneDisplayPolicy != null &&
+                            _scrcpyService.PhoneDisplayPolicy.TryHandleScreenCommand(e.TargetHandle, false)) break;
                         SendShortcut(e.TargetHandle, Keys.O, false);
                         break;
                     case MiniControlBarCommand.ScreenOn:
+                        if (_scrcpyService.PhoneDisplayPolicy != null &&
+                            _scrcpyService.PhoneDisplayPolicy.TryHandleScreenCommand(e.TargetHandle, true)) break;
                         SendShortcut(e.TargetHandle, Keys.O, true);
                         break;
                     case MiniControlBarCommand.Power:
@@ -397,8 +493,10 @@ namespace DexManager.Services
                     target,
                     out serial,
                     out processId);
-            if (!targetFound ||
-                !ScrcpyShortcutSender.Send(target, processId, key, shift))
+            var modifiers = targetFound ? (_scrcpyService.ShortcutKeys(target, processId) ??
+                _singleWindowService.ShortcutKeys(target, processId)) : null;
+            if (modifiers == null || modifiers.Length == 0 ||
+                !ScrcpyShortcutSender.Send(target, processId, key, shift, modifiers))
             {
                 _logService.Warning(LocalizationService.Get(
                     "Log.MiniBar.CommandFailed"));
@@ -409,12 +507,14 @@ namespace DexManager.Services
         {
             foreach (var bar in _bars.Values) CloseBar(bar);
             _bars.Clear();
+            _lastPointerNear.Clear();
         }
 
         private void CloseBar(MiniControlBarForm bar)
         {
             if (bar == null) return;
             bar.CommandRequested -= Bar_CommandRequested;
+            bar.AutoHideChanged -= Bar_AutoHideChanged;
             try { bar.Close(); }
             catch (InvalidOperationException) { }
             bar.Dispose();
@@ -442,7 +542,7 @@ namespace DexManager.Services
             IntPtr target,
             int expectedProcessId,
             Keys key,
-            bool shift)
+            bool shift, int[] modifiers)
         {
             if (!WindowBelongsToProcess(target, expectedProcessId))
                 return false;
@@ -462,12 +562,12 @@ namespace DexManager.Services
             }
 
             var inputs = new List<Input>();
-            AddKey(inputs, NativeMethods.VkLMenu, false);
+            foreach (var modifier in modifiers) AddKey(inputs, modifier, false);
             if (shift) AddKey(inputs, NativeMethods.VkLShift, false);
             AddKey(inputs, (int)key, false);
             AddKey(inputs, (int)key, true);
             if (shift) AddKey(inputs, NativeMethods.VkLShift, true);
-            AddKey(inputs, NativeMethods.VkLMenu, true);
+            for (int i = modifiers.Length - 1; i >= 0; i--) AddKey(inputs, modifiers[i], true);
 
             var array = inputs.ToArray();
             var sent = NativeMethods.SendInput(
@@ -489,11 +589,9 @@ namespace DexManager.Services
                     NativeMethods.KeyeventfKeyup,
                     UIntPtr.Zero);
             }
-            NativeMethods.keybd_event(
-                (byte)NativeMethods.VkLMenu,
-                0,
-                NativeMethods.KeyeventfKeyup,
-                UIntPtr.Zero);
+            for (int i = modifiers.Length - 1; i >= 0; i--)
+                NativeMethods.keybd_event((byte)modifiers[i], 0,
+                    (byte)(NativeMethods.KeyeventfKeyup | ExtendedFlag(modifiers[i])), UIntPtr.Zero);
             return false;
         }
 
@@ -515,6 +613,11 @@ namespace DexManager.Services
             return actualProcessId == (uint)expectedProcessId;
         }
 
+        private static uint ExtendedFlag(int key)
+        {
+            return key == 0xA3 || key == 0xA5 || key == 0x5B || key == 0x5C ? 1u : 0u;
+        }
+
         private static void AddKey(
             ICollection<Input> inputs,
             int virtualKey,
@@ -529,9 +632,7 @@ namespace DexManager.Services
                     {
                         VirtualKey = (ushort)virtualKey,
                         ScanCode = 0,
-                        Flags = keyUp
-                            ? NativeMethods.KeyeventfKeyUpInput
-                            : 0,
+                        Flags = ExtendedFlag(virtualKey) | (keyUp ? NativeMethods.KeyeventfKeyUpInput : 0u),
                         Time = 0,
                         ExtraInfo = UIntPtr.Zero
                     }

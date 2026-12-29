@@ -40,6 +40,7 @@ namespace DexManager.Forms
         private CheckBox _option;
         public bool OptionChecked {get{return _option!=null&&_option.Checked;}}
         public void SetPrimaryButtonText(string text){_primaryButton.Text=text;}
+        public void SetCancelButtonText(string text){var button=CancelButton as Control;if(button!=null)button.Text=text;}
         public DesktopDialog(string title,string text,bool acknowledgment,MessageBoxButtons buttons,MessageBoxDefaultButton defaultButton,string optionalChoice=null)
         {
             Font=UiFonts.Pixels(14);Icon=AppIconProvider.Current;Text=title;

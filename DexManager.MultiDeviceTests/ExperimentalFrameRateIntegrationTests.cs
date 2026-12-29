@@ -54,17 +54,17 @@ internal static partial class ExperimentalFrameRateIntegrationTests
             settingsService.Save(settings);
             var loaded = settingsService.Load();
             var profile = loaded.GetOrCreateDeviceRunSettings("phone-A");
-            Check(loaded.Scrcpy.MaxFps == 120 && loaded.Scrcpy.TurnScreenOffBeforeHighFps == original && !loaded.Scrcpy.TurnScreenOff,
+            Check(loaded.Scrcpy.MaxFps == 120 && loaded.Scrcpy.TurnScreenOffBeforeHighFps == null && loaded.Scrcpy.TurnScreenOff == original,
                 "root 120 and prior " + original + " survive actual JSON save/load");
-            Check(profile.Scrcpy.MaxFps == 120 && profile.Scrcpy.TurnScreenOffBeforeHighFps == original,
+            Check(profile.Scrcpy.MaxFps == 120 && profile.Scrcpy.TurnScreenOffBeforeHighFps == null && profile.Scrcpy.TurnScreenOff == original,
                 "device DeX 120/backup survive JSON");
-            Check(profile.SingleWindowSlots.All(x => x.MaxFps == 120 && x.TurnScreenOffBeforeHighFps == original && !x.TurnScreenOff),
+            Check(profile.SingleWindowSlots.All(x => x.MaxFps == 120 && x.TurnScreenOffBeforeHighFps == null && x.TurnScreenOff == original),
                 "all device slots preserve 120/backup");
-            Check(loaded.SingleWindowSlots.All(x => x.MaxFps == 120 && x.TurnScreenOffBeforeHighFps == original), "default slots preserve backup");
+            Check(loaded.SingleWindowSlots.All(x => x.MaxFps == 120 && x.TurnScreenOffBeforeHighFps == null && x.TurnScreenOff == original), "default slots preserve backup");
             var app = profile.SingleWindowAppProfiles.Single();
-            Check(app.MaxFps == 120 && app.TurnScreenOffBeforeHighFps == original && !app.TurnScreenOff, "app profile preserves backup");
+            Check(app.MaxFps == 120 && app.TurnScreenOffBeforeHighFps == null && app.TurnScreenOff == original, "app profile preserves backup");
             var clone = settingsService.Clone(loaded);
-            Check(clone.GetOrCreateDeviceRunSettings("phone-A").SingleWindowAppProfiles.Single().TurnScreenOffBeforeHighFps == original, "deep clone preserves backup");
+            Check(clone.GetOrCreateDeviceRunSettings("phone-A").SingleWindowAppProfiles.Single().TurnScreenOffBeforeHighFps == null && clone.GetOrCreateDeviceRunSettings("phone-A").SingleWindowAppProfiles.Single().TurnScreenOff == original, "deep clone preserves backup");
             loaded.Scrcpy.MaxFps = 60;
             profile.Scrcpy.MaxFps = 30;
             foreach (var slot in profile.SingleWindowSlots) slot.MaxFps = 60;
@@ -79,10 +79,15 @@ internal static partial class ExperimentalFrameRateIntegrationTests
         }
         var legacy = new ScrcpySettings { MaxFps = 120, TurnScreenOff = false };
         FrameRateRules.Normalize(legacy); legacy.MaxFps = 60; FrameRateRules.Normalize(legacy);
-        Check(legacy.TurnScreenOff && legacy.TurnScreenOffBeforeHighFps == null, "legacy 120 without backup restores documented default");
+        Check(!legacy.TurnScreenOff && legacy.TurnScreenOffBeforeHighFps == null, "120 without a backup preserves the explicit screen-visible preference");
     }
     private static bool Confirm(MainForm form, bool accept, string capture, Func<Task<bool>> operation = null, string requiredText = null)
     {
+        var store=(SettingsService)Field(form,"_settingsService");
+        var receipt=new ExperimentalFrameRateConsentService(Path.GetDirectoryName(store.SettingsFilePath)).StatePath;
+        var fixture=Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory).TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar;
+        if(!Path.GetFullPath(receipt).StartsWith(fixture,StringComparison.OrdinalIgnoreCase))throw new Exception("Consent UI tests must stay in their isolated fixture root.");
+        if(File.Exists(receipt))File.Delete(receipt);
         Exception failure = null; bool handled = false;
         using (var timer = new Timer { Interval = 40 })
         {
@@ -96,8 +101,20 @@ internal static partial class ExperimentalFrameRateIntegrationTests
                 {
                     Check(dialog.AcceptButton == dialog.CancelButton, "120 warning defaults to Cancel");
                     Check(((Control)dialog.CancelButton).Focused, "Cancel actually owns initial keyboard focus");
+                    var acknowledgement=Controls(dialog).OfType<CheckBox>().Single();
+                    var primary=Controls(dialog).OfType<Button>().Single(b=>b.DialogResult==DialogResult.OK);
+                    Check(!acknowledgement.Checked&&!primary.Enabled,"120 warning requires the read checkbox");
+                    if(accept)acknowledgement.Checked=true;
                     var text = string.Join("\n", Controls(dialog).Select(c => c.Text));
-                    Check(text.Contains("OLED") && text.Contains("120") && text.Length > 250, "warning includes full risk information");
+                    Check((text.Contains("screen") || text.Contains("화면")) && text.Contains("120") && text.Length > 250, "warning includes full risk information");
+                    if (!string.IsNullOrEmpty(capture))
+                    {
+                        using (var image = new Bitmap(dialog.Width, dialog.Height))
+                        {
+                            dialog.DrawToBitmap(image, new Rectangle(Point.Empty, dialog.Size));
+                            image.Save(capture, ImageFormat.Png);
+                        }
+                    }
                     if(requiredText!=null)Check(text.Contains(requiredText),"saved120 start consent includes the native single-window limitation");
                 }
                 catch (Exception exception) { failure = exception; }
@@ -132,7 +149,9 @@ internal static partial class ExperimentalFrameRateIntegrationTests
             V3SettingsAndTransitions(form,settings,service,log);
             V3SingleWindowNotices(form,settings,runtime,other);
             V3AiSetupNotices(form,settings);
+            WindowPositionAndMiniBarUi(form, settings, service);
             V3EmbeddedDocumentation(form,settings);
+            settings.VirtualDisplay.ActivationMode=DexDisplayMode.LegacyOverlay;Call(form,"DisplayMode",0);
             foreach (var language in new[] { AppLanguage.English,AppLanguage.Korean })
             foreach (var theme in new[] { AppTheme.Light,AppTheme.Dark })
             {
@@ -143,7 +162,7 @@ internal static partial class ExperimentalFrameRateIntegrationTests
                 {
                     selected.SetValue(fps,1,null); screen.Checked=original;
                     selected.SetValue(fps,2,null);
-                    Check(!screen.Checked && !screen.Enabled && !Application.OpenForms.Cast<Form>().Any(f=>f.GetType().Name=="DesktopDialog"),"120 selection disables screen-off with no popup");
+                    Check(!screen.Checked && !screen.Enabled && !Application.OpenForms.Cast<Form>().Any(f=>f.GetType().Name=="DesktopDialog"),"simulated120 selection disables startup screen-off without a popup");
                     selected.SetValue(fps,0,null);
                     Check(screen.Checked==original && screen.Enabled,"30 UI restores prior "+original);
                 }
@@ -159,15 +178,20 @@ internal static partial class ExperimentalFrameRateIntegrationTests
             Call(form,"ApplyRunSettings",false);Call(form,"DisplayMode",1);
             Check((int)Call(form,"GetSelectedMaxFps")==60 && screenControl.Enabled,"another slot retains 60 and enabled screen control");
             Call(form,"DisplayMode",0);
-            Check((int)Call(form,"GetSelectedMaxFps")==120 && !screenControl.Enabled,"returning to DeX projects saved120");
+            Check((int)Call(form,"GetSelectedMaxFps")==120 && !screenControl.Enabled,"returning to simulated DeX retains the120 screen-on restriction");
             fpsSelection.SetValue(fpsControl,1,null);
             Check(!screenControl.Checked && screenControl.Enabled,"slot switch preserves prior false preference");
             settings.SingleWindowSlots[0].StartAppPackage="profile.app";
             settings.SingleWindowAppProfiles.Add(new SingleWindowAppProfile{PackageName="profile.app",AppName="Profile",MaxFps=120,TurnScreenOffBeforeHighFps=false});
             Call(form,"DisplayMode",1);
-            Check((int)Call(form,"GetSelectedMaxFps")==120 && !screenControl.Enabled,"app profile120 is not overwritten by older slot60");
+            Check((int)Call(form,"GetSelectedMaxFps")==120 && !screenControl.Enabled,"standalone app-profile120 retains the screen-on restriction");
             fpsSelection.SetValue(fpsControl,0,null);
             Check(!screenControl.Checked && screenControl.Enabled,"app-profile120 restores original false in UI");
+            Call(form,"ApplyRunSettings",false);
+            Call(form,"DisplayMode",2);
+            Call(form,"DisplayMode",1);
+            Check((int)Call(form,"GetSelectedMaxFps")==30 && screenControl.Enabled,
+                "returning to the same app does not overwrite a temporary slot override");
             foreach(var mode in new[]{0,1,2,3})
             {
                 settings.Scrcpy.MaxFps=120;settings.Scrcpy.TurnScreenOffBeforeHighFps=false;
@@ -195,6 +219,7 @@ internal static partial class ExperimentalFrameRateIntegrationTests
             ConsentRequired(()=>runtime.SingleWindows.Restart(1,slot),"restart refuses unconfirmed 120 before stopping old window");
             foreach (var argument in new[]{"--max-fps=120","--max-fps 120","--max-f=120","-S","--no-power-on"})
             { try { ScrcpyService.ValidateAdditionalArguments(argument); throw new Exception("override accepted"); } catch(InvalidOperationException){Check(true,"reserved override rejected: "+argument);} }
+            Set(runtime.PhoneDisplayPolicy,"_nativeContext",new Func<bool>(()=>true));
             high.Scrcpy.TurnScreenOff=true;
             var args=runtime.Scrcpy.BuildArguments(high.Scrcpy,1,"phone-A");
             Check(args.Contains("--max-fps 120") && !args.Contains("-S") && !args.Contains("--no-power-on"),"DeX argument builder forces screen on at 120");
@@ -237,8 +262,13 @@ internal static partial class ExperimentalFrameRateIntegrationTests
         if(args.Contains("--hold")){System.Threading.Thread.Sleep(30000);return 0;}
         try
         {
+            if(args.Contains("--phone-screen-policy-only"))
+            {
+                PersistedSettings();PhoneDisplayPolicyTests();V3DefaultsAndLogs();
+                Console.WriteLine("Headless phone-screen policy checks passed: "+checks);return 0;
+            }
             Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
-            PersistedSettings(); V3DefaultsAndLogs();RuntimeAndUi();
+            PersistedSettings(); PhoneDisplayPolicyTests(); V3DefaultsAndLogs();RuntimeAndUi();
             Console.WriteLine("Experimental FPS/v3 policy checks passed: "+checks);return 0;
         }
         catch(Exception exception) { Console.WriteLine(exception);return 1; }

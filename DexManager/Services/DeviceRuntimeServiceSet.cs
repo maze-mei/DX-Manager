@@ -40,5 +40,6 @@ namespace DexManager.Services
         public ScreenOffService ScreenOff { get; private set; }
         public VirtualDisplayService VirtualDisplay { get; private set; }
         public DexOrchestrator Dex { get; private set; }
+        public PhoneDisplayPolicyService PhoneDisplayPolicy { get; internal set; }
     }
 }

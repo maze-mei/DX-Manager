@@ -5,7 +5,9 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using DexManager.Forms;
 using DexManager.Models;
@@ -32,11 +34,20 @@ internal static class ScrcpyRuntimeIntegrationTests
     {
         if (args.Length > 0 && args[0] == "--version")
         {
-            Console.WriteLine("scrcpy 5.0.1");
+            Console.WriteLine("scrcpy 5.2");
             return 0;
         }
         if (args.Length > 0 && args[0] == "--serial") return RunFakeScrcpy(args);
-        if (args.Length > 0 && args[0] == "-s") return 0;
+        if (args.Length > 0 && args[0] == "-s")
+        {
+            if (args.Contains("get-state")) Console.WriteLine("device");
+            return 0;
+        }
+        if (args.Length > 0 && args[0] == "devices")
+        {
+            Console.WriteLine("List of devices attached\nfixture-usb\tdevice model:WindowFixture");
+            return 0;
+        }
 
         DeviceRuntimeServiceSet runtime = null;
         try
@@ -54,11 +65,16 @@ internal static class ScrcpyRuntimeIntegrationTests
             var factory = new DeviceRuntimeServiceFactory(scrcpy, adb.AdbPath, 3000,
                 runner, adb, launch, store, settings, log, new DeviceRuntimeSessionRegistry());
             runtime = factory.Create();
-            Check(runtime.Scrcpy.RuntimeInfo.MajorVersion == 5 &&
-                runtime.Scrcpy.RuntimeInfo.ReportedVersion == "5.0.1",
-                "actual product detects the selected scrcpy full version 5.0.1");
-            Check(runtime.Scrcpy.ReadReportedVersion() == "5.0.1",
+            Check(runtime.Scrcpy.RuntimeInfo.MajorVersion == 5 && runtime.Scrcpy.RuntimeInfo.MinorVersion == 2 &&
+                runtime.Scrcpy.RuntimeInfo.ReportedVersion == "5.2",
+                "actual product detects the selected scrcpy full version 5.2");
+            Check(runtime.Scrcpy.ReadReportedVersion() == "5.2",
                 "diagnostics read the selected executable rather than a hard-coded version");
+            var help = runner.Run(scrcpy, "--help", Path.GetDirectoryName(scrcpy), 5000, false);
+            var helpText = (help.StandardOutput ?? "") + (help.StandardError ?? "");
+            foreach (var option in new[] { "--hwdec", "--keep-active", "--display-id", "--new-display",
+                "--no-vd-destroy-content", "--shortcut-mod", "--flex-display", "--vd-name", "--vd-desktop-mode" })
+                Check(help.IsSuccess && helpText.Contains(option), "the official 5.2 client supports " + option);
             var dex = runtime.Scrcpy.BuildArguments(settings.Scrcpy, 31, "fixture-phone");
             Check(Count(dex, "--hwdec=auto") == 1, "DeX explicitly selects automatic hardware decoding once");
             var method = typeof(SingleWindowService).GetMethod("BuildArguments",
@@ -72,6 +88,16 @@ internal static class ScrcpyRuntimeIntegrationTests
                     new object[] { slot, options, "fixture-phone" });
                 Check(Count(command, "--hwdec=auto") == 1,
                     "single-window " + slot + " explicitly selects auto decoding once");
+                Check(!command.Contains("--vd-desktop-mode"), "desktop mode defaults off");
+                options.AdditionalArguments = "--vd-desktop-mode --no-audio";
+                command = (string)method.Invoke(runtime.SingleWindows,
+                    new object[] { slot, options, "fixture-phone" });
+                Check(Count(command, "--vd-desktop-mode") == 1 && command.Contains("--no-audio"),
+                    "desktop mode opt-in on slot " + slot);
+                bool incompatible = false;
+                try { ScrcpyService.ValidateAdditionalArguments("--no-vd-system-decorations --vd-desktop-mode"); }
+                catch (InvalidOperationException) { incompatible = true; }
+                Check(incompatible, "incompatible system decoration settings rejected");
                 options.AdditionalArguments = "--hwdec=disabled";
                 command = (string)method.Invoke(runtime.SingleWindows,
                     new object[] { slot, options, "fixture-phone" });
@@ -91,7 +117,7 @@ internal static class ScrcpyRuntimeIntegrationTests
             var entries = new List<EnvironmentCheckItem>();
             typeof(EnvironmentCheckService).GetMethod("AddScrcpyVersionCheck",
                 BindingFlags.Instance | BindingFlags.NonPublic).Invoke(environment, new object[] { entries });
-            Check(entries.Count == 1 && entries[0].Message == "5.0.1" &&
+            Check(entries.Count == 1 && entries[0].Message == "5.2" &&
                 entries[0].Status == EnvironmentCheckStatus.Passed,
                 "environment inspection includes the actual complete scrcpy version");
             var field = typeof(ScrcpyService).GetField("_scrcpyPath",
@@ -105,6 +131,7 @@ internal static class ScrcpyRuntimeIntegrationTests
                 "an unreadable executable reports version failure without inventing a version");
             field.SetValue(runtime.Scrcpy, scrcpy);
             TestPhoneKeepActive();
+            TestWindowPositionLifecycle();
             Console.WriteLine("PASS scrcpy runtime integration: " + checks);
             return 0;
         }
@@ -113,6 +140,148 @@ internal static class ScrcpyRuntimeIntegrationTests
     }
 
     private const string FixtureDirectory = "DXM_KEEP_ACTIVE_TEST_DIRECTORY";
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ScreenPoint { public int X, Y; }
+    [DllImport("user32.dll", EntryPoint = "SetWindowPos")]
+    private static extern bool MoveFixtureWindow(IntPtr handle, IntPtr after,
+        int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll", EntryPoint = "ClientToScreen")]
+    private static extern bool ReadClientOrigin(IntPtr handle, ref ScreenPoint point);
+
+    private static void TestWindowPositionLifecycle()
+    {
+        var directory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
+            "window-position-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        Environment.SetEnvironmentVariable(FixtureDirectory, directory);
+        var executable = Assembly.GetExecutingAssembly().Location;
+        try
+        {
+            using (var log = new LogService())
+            {
+                var settings = AppSettings.CreateDefault();
+                settings.Features.RememberScrcpyWindowPosition = true;
+                var store = (SettingsService)Activator.CreateInstance(typeof(SettingsService),
+                    BindingFlags.Instance | BindingFlags.NonPublic, null, new object[] { log, directory }, null);
+                var registry = new DeviceRuntimeSessionRegistry();
+                var aliases = (Dictionary<string, string>)typeof(DeviceRuntimeSessionRegistry)
+                    .GetField("_identityByTransport", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(registry);
+                aliases["fixture-usb"] = "physical-position-phone";
+                aliases["192.0.2.1:5555"] = "physical-position-phone";
+                var runner = new ProcessRunner(log);
+                var adb = new AdbService(executable, 1000, runner, log);
+                using (var transfers = new FileTransferCoordinator(executable, settings, log, registry))
+                using (var viewer = new ScrcpyService(executable, 4000, runner, adb,
+                    new ScrcpyLaunchCoordinator(), transfers, log))
+                {
+                    var trackerType = typeof(ScrcpyService).Assembly.GetType(
+                        "DexManager.Services.ScrcpyWindowPositionService", true);
+                    var tracker = Activator.CreateInstance(trackerType,
+                        BindingFlags.NonPublic | BindingFlags.Instance, null,
+                        new object[] { settings, store, registry, log }, null);
+                    typeof(ScrcpyService).GetProperty("WindowPositions",
+                        BindingFlags.NonPublic | BindingFlags.Instance).SetValue(viewer, tracker, null);
+                    viewer.Start(settings.Scrcpy, 31, "fixture-usb");
+                    var handle = viewer.MainWindowHandle;
+                    var area = Screen.FromHandle(handle).WorkingArea;
+                    Check(MoveFixtureWindow(handle, IntPtr.Zero, area.Left + 80,
+                        area.Top + 80, 0, 0, 0x15), "the fixture window moves through the ordinary Windows API");
+                    var expected = new ScreenPoint();
+                    Check(ReadClientOrigin(handle, ref expected),
+                        "window tracking uses SDL-compatible client coordinates");
+                    var cache = (System.Collections.IDictionary)trackerType.GetField("_windows",
+                        BindingFlags.NonPublic | BindingFlags.Instance).GetValue(tracker);
+                    Check(SpinWait.SpinUntil(() =>
+                    {
+                        if (cache.Count != 1) return false;
+                        var entry = cache.Values.Cast<object>().Single();
+                        var position = (ScrcpyWindowPosition)entry.GetType().GetField("LastPosition",
+                            BindingFlags.NonPublic | BindingFlags.Instance).GetValue(entry);
+                        return position != null && position.X == expected.X && position.Y == expected.Y;
+                    }, 4000), "the existing window monitor observes a moved scrcpy window");
+
+                    var process = (Process)typeof(ScrcpyService).GetField("_process",
+                        BindingFlags.NonPublic | BindingFlags.Instance).GetValue(viewer);
+                    Check(process.CloseMainWindow(), "the fixture closes using its own window close action");
+                    Check(SpinWait.SpinUntil(() => settings.ScrcpyWindowPositions.Count == 1, 4000),
+                        "closing the scrcpy window persists its last observed position");
+                    var saved = store.Load().ScrcpyWindowPositions.Single();
+                    Check(saved.DeviceIdentity == "physical-position-phone" && saved.Mode == 0 &&
+                        saved.X == expected.X && saved.Y == expected.Y,
+                        "position persistence retains the physical phone, DeX mode and exact client origin");
+                    var arguments = viewer.BuildArguments(settings.Scrcpy, 31, "192.0.2.1:5555");
+                    Check(arguments.Contains("--window-x=" + expected.X) &&
+                        arguments.Contains("--window-y=" + expected.Y),
+                        "a Wi-Fi launch restores the position saved for the same phone on USB");
+                    Check(!viewer.BuildArguments(settings.Scrcpy, 31, "other-phone").Contains("--window-x"),
+                        "another phone receives no position from this session");
+                    settings.Scrcpy.AdditionalArguments = "--window-x=10 --window-y=20";
+                    arguments = viewer.BuildArguments(settings.Scrcpy, 31, "fixture-usb");
+                    Check(Count(arguments, "--window-x") == 1 && arguments.Contains("--window-x=10"),
+                        "explicit advanced window coordinates keep precedence over remembered coordinates");
+                    settings.Features.RememberScrcpyWindowPosition = false;
+                    settings.Scrcpy.AdditionalArguments = string.Empty;
+                    Check(!viewer.BuildArguments(settings.Scrcpy, 31, "fixture-usb").Contains("--window-x"),
+                        "turning position memory off removes automatic launch coordinates");
+                    settings.Features.RememberScrcpyWindowPosition = true;
+                    using (var single = new SingleWindowService(executable, 4000, adb,
+                        new ScrcpyLaunchCoordinator(), viewer.RuntimeInfo, transfers, log, registry))
+                    {
+                        typeof(SingleWindowService).GetProperty("WindowPositions",
+                            BindingFlags.NonPublic | BindingFlags.Instance).SetValue(single, tracker, null);
+                        var slot = settings.SingleWindowSlots[0];
+                        slot.StartAppPackage = "com.android.settings";
+                        single.Start(1, slot, "fixture-usb");
+                        var appHandle = single.MainWindowHandle(1);
+                        Check(MoveFixtureWindow(appHandle, IntPtr.Zero, area.Left + 160,
+                            area.Top + 120, 0, 0, 0x15), "the app window moves independently of DeX");
+                        var appOrigin = new ScreenPoint();
+                        Check(ReadClientOrigin(appHandle, ref appOrigin), "the app window exposes its final client origin");
+                        single.Stop(1);
+                        var appPosition = settings.ScrcpyWindowPositions.Single(position => position.Mode == 1);
+                        Check(appPosition.X == appOrigin.X && appPosition.Y == appOrigin.Y &&
+                            settings.ScrcpyWindowPositions.Single(position => position.Mode == 0).X == expected.X,
+                            "an explicit app-window stop saves its final position and retains the DeX position");
+                        var builder = typeof(SingleWindowService).GetMethod("BuildArguments",
+                            BindingFlags.Instance | BindingFlags.NonPublic, null,
+                            new[] { typeof(int), typeof(SingleWindowSlotSettings), typeof(string) }, null);
+                        var appArguments = (string)builder.Invoke(single,
+                            new object[] { 1, slot, "192.0.2.1:5555" });
+                        Check(appArguments.Contains("--window-x=" + appOrigin.X) &&
+                            appArguments.Contains("--window-y=" + appOrigin.Y),
+                            "the same app slot restores its own position over Wi-Fi");
+                        settings.SingleWindowSlots[1].StartAppPackage = "com.android.settings";
+                        var untouched = (string)builder.Invoke(single,
+                            new object[] { 2, settings.SingleWindowSlots[1], "fixture-usb" });
+                        Check(!untouched.Contains("--window-x"), "an unused app slot does not inherit another slot's position");
+                    }
+                    viewer.Start(settings.Scrcpy, 31, "fixture-usb");
+                    var closingProcess = (Process)typeof(ScrcpyService).GetField("_process",
+                        BindingFlags.NonPublic | BindingFlags.Instance).GetValue(viewer);
+                    var saveGate = typeof(SettingsService).GetField("_saveSync",
+                        BindingFlags.NonPublic | BindingFlags.Instance).GetValue(store);
+                    Task delayedSave;
+                    lock (saveGate)
+                    {
+                        delayedSave = Task.Run(() => trackerType.GetMethod("Save",
+                            BindingFlags.NonPublic | BindingFlags.Instance).Invoke(tracker, new object[] { closingProcess }));
+                        Check(SpinWait.SpinUntil(() => cache.Count == 0, 4000),
+                            "a closing window snapshot can be held while reset saves its new generation");
+                        store.UpdateAndSave(settings, candidate =>
+                        {
+                            candidate.ScrcpyWindowPositions.Clear();
+                            candidate.WindowPositionResetGeneration++;
+                        });
+                    }
+                    Check(delayedSave.Wait(4000) && settings.ScrcpyWindowPositions.Count == 0,
+                        "a window save already in flight cannot restore positions cleared by reset");
+                    viewer.Stop();
+                }
+            }
+        }
+        finally { Environment.SetEnvironmentVariable(FixtureDirectory, null); }
+    }
 
     private static void TestPhoneKeepActive()
     {

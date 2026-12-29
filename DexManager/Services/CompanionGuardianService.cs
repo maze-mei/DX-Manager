@@ -96,10 +96,12 @@ namespace DexManager.Services
                     serial,
                     StringComparison.OrdinalIgnoreCase))
             {
-                _logService.Info(DeviceLogFormatter.ForSerial(
-                    serial,
-                    "Companion shutdown protection is unavailable. " +
-                    "DX Companion 3.0.0 or later with cleanup permission is required."));
+                if (verification.VersionCode > 0 && verification.VersionCode < DisplayCleanupPermissionService.BundledVersionCode)
+                    _logService.Warning(DeviceLogFormatter.ForSerial(serial, LocalizationService.Format(
+                        "Log.Companion.UpdateRequired", verification.VersionCode, DisplayCleanupPermissionService.BundledVersionCode)));
+                else
+                    _logService.Info(DeviceLogFormatter.ForSerial(serial, "Companion shutdown protection is unavailable. " +
+                        "Verification=" + verification.State + ", required code=" + DisplayCleanupPermissionService.BundledVersionCode));
                 return;
             }
 
@@ -364,7 +366,7 @@ namespace DexManager.Services
                         int available = stream.ReadByte();
                         if (sequence < 0 || available < 0 || available > 1)
                             throw new InvalidDataException("Invalid accessibility status.");
-                        if (ForegroundApps.SetAvailable(generation, sequence, available == 1))
+                        if (ForegroundApps.SetAvailable(generation, sequence, available == 1) && _logService.LogAppSwitches)
                             _logService.Info(DeviceLogFormatter.ForSerial(serial,
                                 "AI keymap: accessibility " + (available == 1
                                 ? "connected; app snapshot is starting."
@@ -384,10 +386,9 @@ namespace DexManager.Services
                         if (stale) package = string.Empty;
                         var previous = ForegroundApps.GetPackage(displayId);
                         if (ForegroundApps.Update(generation, sequence, displayId, package) &&
-                            (previous != package || stale))
+                            _logService.LogAppSwitches && (previous != package || stale))
                             _logService.Info(DeviceLogFormatter.ForSerial(serial,
                                 "AI keymap: display=" + displayId + " " +
-                                (string.IsNullOrEmpty(previous) ? "<unknown>" : previous) + " -> " +
                                 (string.IsNullOrEmpty(package) ? "<unknown/default>" : package) +
                                 "; Android event age=" + ageMs + "ms" +
                                 (stale ? " (stale update discarded)" : "")));
@@ -395,11 +396,8 @@ namespace DexManager.Services
                     else if (message == CompanionGuardianProtocol.ForegroundWindow)
                     {
                         var window = ForegroundWindowDiagnostic.Read(stream);
-                        if (ForegroundApps.UpdateWindow(generation, window))
-                            _logService.Info(DeviceLogFormatter.ForSerial(serial,
-                                "AI keymap: web context updated; display=" + window.DisplayId +
-                                " window=" + window.WindowId));
-                        _logService.Info(DeviceLogFormatter.ForSerial(serial, window.FormatLog()));
+                        if (ForegroundApps.UpdateWindow(generation, window) && _logService.LogAppSwitches)
+                            _logService.Info(DeviceLogFormatter.ForSerial(serial, window.FormatSwitchLog()));
                     }
                     else if (message == CompanionGuardianProtocol.Pong)
                     {
@@ -408,7 +406,7 @@ namespace DexManager.Services
                         if (probe < 0 || probe > now)
                             throw new InvalidDataException("Invalid guardian probe.");
                         ForegroundApps.Heartbeat(generation);
-                        if (!loggedRtt)
+                        if (!loggedRtt && _logService.LogAppSwitches)
                         {
                             loggedRtt = true;
                             var rtt = (now - probe) * 1000.0 / Stopwatch.Frequency;

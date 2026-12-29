@@ -1,3 +1,4 @@
+using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -35,6 +36,7 @@ namespace DexManager.Forms
         private int _cornerRadius;
         public int CornerRadius { get { return _cornerRadius; } set { _cornerRadius=value; UiRendering.ClipRounded(this,value); } }
         protected override void OnSizeChanged(System.EventArgs e) { base.OnSizeChanged(e); UiRendering.ClipRounded(this,CornerRadius); }
+        public bool IconOnly { get; set; }
         public bool NavigationStyle { get; set; }
         public bool DeviceNavigationStyle { get; set; }
         public bool ShowNavigationDot { get; set; }
@@ -120,6 +122,7 @@ namespace DexManager.Forms
                 text = colors.DisabledText;
             }
 
+            if (IconOnly || (!Enabled && NavigationStyle && Symbol == UiSymbol.Phone && !DeviceNavigationStyle)) fill = border = background;
             using (var path = RoundedPath(bounds, CornerRadius))
             using (Brush brush = Primary && !NavigationStyle && !MenuCardStyle && Enabled && !ExecutionBlocked
                 ? (Brush)new LinearGradientBrush(bounds, colors.AccentHover, colors.Accent, 0F)
@@ -132,7 +135,7 @@ namespace DexManager.Forms
                 e.Graphics.DrawPath(pen, path);
             }
 
-            if (Focused && !NavigationStyle && !MenuCardStyle)
+            if (Focused && !IconOnly && !NavigationStyle && !MenuCardStyle)
             {
                 var focusBounds = bounds;
                 focusBounds.Inflate(-2, -2);
@@ -357,6 +360,21 @@ namespace DexManager.Forms
     {
         private bool _hovered;
         public UiSymbol Symbol { get; set; }
+        internal float ToggleScale { get; set; } = 1F;
+        internal bool CenterToggle { get; set; }
+        internal ThemePalette ThemeOverride { get; set; }
+        internal bool NonActivatingClick { get; set; }
+        private bool _nonActivatingPress;
+        internal Rectangle ToggleBounds
+        {
+            get
+            {
+                var width = (int)Math.Round(38 * ToggleScale);
+                var height = (int)Math.Round(20 * ToggleScale);
+                return new Rectangle(CenterToggle ? (Width - width) / 2 : Width - width - 4,
+                    (Height - height) / 2, width, height);
+            }
+        }
 
         public ThemedCheckBox()
         {
@@ -368,6 +386,23 @@ namespace DexManager.Forms
                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.Opaque |
                 ControlStyles.ResizeRedraw, true);
             CheckedChanged += delegate { Invalidate(); };
+        }
+
+        protected override void WndProc(ref Message message)
+        {
+            if(NonActivatingClick){
+                if(message.Msg==0x0021){message.Result=new IntPtr(3);return;}
+                if(message.Msg==0x0201||message.Msg==0x0203){
+                    if(Enabled){_nonActivatingPress=true;Capture=true;Invalidate();}return;
+                }
+                if(message.Msg==0x0202){
+                    long value=message.LParam.ToInt64();var point=new Point(unchecked((short)(value&0xffff)),unchecked((short)((value>>16)&0xffff)));
+                    bool clicked=_nonActivatingPress&&Enabled&&ClientRectangle.Contains(point);
+                    _nonActivatingPress=false;Capture=false;Invalidate();if(clicked)OnClick(EventArgs.Empty);return;
+                }
+                if(message.Msg==0x0215)_nonActivatingPress=false;
+            }
+            base.WndProc(ref message);
         }
 
         protected override void OnMouseEnter(System.EventArgs e)
@@ -415,7 +450,27 @@ namespace DexManager.Forms
                 }
             }
 
-            var toggle = new Rectangle(Width - 42, (Height - 20) / 2, 38, 20);
+            DrawToggle(e.Graphics);
+
+            if (Symbol != UiSymbol.None)
+                DesktopSurface.DrawIcon(e.Graphics, Symbol,
+                    new Rectangle(1, (Height - 20) / 2, 20, 20), colors.TextPrimary);
+            var offset = Symbol == UiSymbol.None ? 2 : 30;
+            if (!string.IsNullOrEmpty(Text) && Width > offset + 46)
+                UiText.DrawText(
+                    e.Graphics,
+                    Text,
+                    Font,
+                    new Rectangle(offset, 0, Width - offset - 46, Height),
+                    Enabled ? ForeColor : colors.DisabledText,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
+        }
+
+        internal void DrawToggle(Graphics graphics)
+        {
+            var colors = ThemeOverride ?? ThemeColors.Current;
+            graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            var toggle = ToggleBounds;
             var fill = Checked
                 ? (_hovered ? colors.AccentHover : colors.Accent)
                 : (_hovered ? colors.ControlBorder : colors.CardBorder);
@@ -426,36 +481,24 @@ namespace DexManager.Forms
                 border = colors.CardBorder;
             }
 
-            using (var path = RoundedPath(toggle, 10))
+            using (var path = RoundedPath(toggle, toggle.Height / 2))
             using (var brush = new SolidBrush(fill))
             using (var pen = new Pen(border))
             {
-                e.Graphics.FillPath(brush, path);
-                e.Graphics.DrawPath(pen, path);
+                graphics.FillPath(brush, path);
+                graphics.DrawPath(pen, path);
             }
 
+            var knobSize = (int)Math.Round(14 * ToggleScale);
+            var gap = (toggle.Height - knobSize) / 2;
             var knob = new Rectangle(
-                Checked ? toggle.Right - 17 : toggle.Left + 3,
-                toggle.Top + 3,
-                14,
-                14);
+                Checked ? toggle.Right - knobSize - gap : toggle.Left + gap,
+                toggle.Top + gap, knobSize, knobSize);
             using (var brush = new SolidBrush(
                 Enabled ? (Checked ? (colors.IsDark ? Color.FromArgb(20,20,25) : Color.White) : (colors.IsDark ? colors.TextPrimary : colors.TextSecondary)) : colors.DisabledText))
             {
-                e.Graphics.FillEllipse(brush, knob);
+                graphics.FillEllipse(brush, knob);
             }
-
-            if (Symbol != UiSymbol.None)
-                DesktopSurface.DrawIcon(e.Graphics, Symbol,
-                    new Rectangle(1, (Height - 20) / 2, 20, 20), colors.TextPrimary);
-            var offset = Symbol == UiSymbol.None ? 2 : 30;
-            UiText.DrawText(
-                e.Graphics,
-                Text,
-                Font,
-                new Rectangle(offset, 0, Width - offset - 46, Height),
-                Enabled ? ForeColor : colors.DisabledText,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
         }
 
         private static GraphicsPath RoundedPath(Rectangle rectangle, int radius)

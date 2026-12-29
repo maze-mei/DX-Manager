@@ -13,9 +13,6 @@ namespace DexManager.Forms
         private bool? _turnScreenOffBeforeHighFps;
         private int _displayedMaxFps = 60;
         private bool _experimentalFpsDialogOpen;
-        private readonly HashSet<string> _native120ApprovedDevices =
-            new HashSet<string>(StringComparer.Ordinal);
-
         private sealed class ExperimentalFpsOption
         {
             public override string ToString() { return StoreUiText.Get("ExperimentalFpsOption", "120 (Experimental)"); }
@@ -25,130 +22,117 @@ namespace DexManager.Forms
         {
             if (_loadingRunSettings) return;
             var next = GetSelectedMaxFps();
-            if (_selectedMode == 0)
-                _native120ApprovedDevices.Remove(_selectedDeviceIdentity ?? string.Empty);
-            if(_selectedMode==0&&FrameRateRules.RequiresScreenOn(next)&&!PrepareNative120Transition()){
-                _loadingRunSettings=true;
-                try{_maxFpsBox.SelectedItem=_displayedMaxFps==120?_maxFpsBox.Items[2]:(object)_displayedMaxFps;}
-                finally{_loadingRunSettings=false;}
-                return;
-            }
-            if (_selectedMode > 0 && FrameRateRules.RequiresScreenOn(next))
-                ShowNativeSingleWindow120Notice();
-            if (FrameRateRules.RequiresScreenOn(next))
-            {
-                if (!FrameRateRules.RequiresScreenOn(_displayedMaxFps))
-                    _turnScreenOffBeforeHighFps = _turnScreenOffBox.Checked;
-                _turnScreenOffBox.Checked = false;
-            }
-            else if (FrameRateRules.RequiresScreenOn(_displayedMaxFps))
-            {
-                _turnScreenOffBox.Checked = _turnScreenOffBeforeHighFps ?? true;
-                _turnScreenOffBeforeHighFps = null;
-            }
             _displayedMaxFps = next;
-            _turnScreenOffBox.Enabled = !FrameRateRules.RequiresScreenOn(next);
+            ApplyFrameRateScreenOffPolicy();
             MarkRunSettingsDirty();
         }
 
-        private bool PrepareNative120Transition(DeviceRunSettingsProfile target=null)
+        private bool SingleWindowUsesNativeCurtain(DexOrchestrator orchestrator)
         {
-            if(_exitInProgress||IsDisposed||Disposing||_experimentalFpsDialogOpen)return false;
-            var identity=target==null?_selectedDeviceIdentity:target.DeviceIdentity;
-            var profile=target??GetSelectedDeviceRunSettings();
-            if(profile.VirtualDisplay.ActivationMode!=DexDisplayMode.Native)return true;
-            var approvalKey=identity??string.Empty;
-            bool remember=_settings.Features.AutoSwitchToLegacyFor120Fps;
-            if(remember||_native120ApprovedDevices.Contains(approvalKey))return true;
-            if(!remember){
-                if(_experimentalFpsDialogOpen||!IsHandleCreated)return false;
-                _experimentalFpsDialogOpen=true;
-                try{
-                if(!Visible||WindowState==FormWindowState.Minimized)RequestWindowActivation();
-                using(var dialog=new DesktopDialog(LocalizationService.Get("Fps.NativeTransitionTitle"),LocalizationService.Get("Fps.NativeTransitionBody"),false,MessageBoxButtons.OKCancel,MessageBoxDefaultButton.Button2,LocalizationService.Get("Fps.NativeTransitionRemember"))){
-                    dialog.SetPrimaryButtonText(LocalizationService.Get("Fps.NativeTransitionAccept"));
-                    if(dialog.ShowDialog(this)!=DialogResult.OK||_exitInProgress||IsDisposed)return false;
-                    remember=dialog.OptionChecked;
-                }
-                }catch(Exception error){_logService.Error("120 FPS transition confirmation could not be shown; change cancelled.",error);return false;}
-                finally{_experimentalFpsDialogOpen=false;}
-            }
-            if(target==null&&!string.Equals(identity,_selectedDeviceIdentity,StringComparison.Ordinal))return false;
-            try{
-                if(_settings.Features.AutoSwitchToLegacyFor120Fps!=remember)
-                    _settingsService.UpdateAndSave(_settings,s=>s.Features.AutoSwitchToLegacyFor120Fps=remember);
-                _native120ApprovedDevices.Add(approvalKey);
-                return true;
-            }catch(Exception error){_logService.Error("120 FPS transition preference could not be saved.",error);return false;}
+            if (_activeRuntime != null && ReferenceEquals(_activeRuntime.Dex, orchestrator) && _activeRuntime.PhoneDisplayPolicy != null)
+                return _activeRuntime.PhoneDisplayPolicy.ShouldUseCurtain(120);
+            return orchestrator != null && orchestrator.HasActiveNativeDisplay;
         }
+
+        private void ApplyFrameRateScreenOffPolicy()
+        {
+            if (_turnScreenOffBox == null || _maxFpsBox == null) return;
+            var native = _selectedMode == 0
+                ? GetSelectedDeviceRunSettings().VirtualDisplay.ActivationMode == DexDisplayMode.Native
+                : SingleWindowUsesNativeCurtain(_orchestrator);
+            var off = _turnScreenOffBox.Checked;
+            var previous = _turnScreenOffBeforeHighFps;
+            var fps = GetSelectedMaxFps();
+            FrameRateRules.ApplyScreenOffPolicy(fps, native, ref off, ref previous);
+            var loading = _loadingRunSettings;
+            _loadingRunSettings = true;
+            try
+            {
+                _turnScreenOffBeforeHighFps = previous;
+                _turnScreenOffBox.Checked = off;
+                _turnScreenOffBox.Enabled = FrameRateRules.AllowsScreenOffOption(fps, native);
+            }
+            finally { _loadingRunSettings = loading; }
+        }
+
         private DeviceRunSettingsProfile PrepareNative120Start(DeviceRunSettingsProfile profile)
         {
-            // Only the launch snapshot changes backend. Never mutate a saved phone profile.
+            // Preserve the selected backend and isolate this launch from saved phone settings.
             var launch=new DeviceRunSettingsProfile {
                 DeviceIdentity=profile.DeviceIdentity,
                 VirtualDisplay=AppSettings.CloneVirtualDisplay(profile.VirtualDisplay),
                 Scrcpy=AppSettings.CloneScrcpy(profile.Scrcpy)
             };
-            if(FrameRateRules.RequiresScreenOn(launch.Scrcpy.MaxFps)&&launch.VirtualDisplay.ActivationMode==DexDisplayMode.Native){
-                if(!PrepareNative120Transition(profile))return null;
-                launch.VirtualDisplay.ActivationMode=DexDisplayMode.LegacyOverlay;
-                _logService.Progress(LocalizationService.Get("Log.Fps.TemporaryLegacy"));
-            }
+            FrameRateRules.Normalize(launch.Scrcpy, launch.VirtualDisplay.ActivationMode == DexDisplayMode.Native);
             return launch;
-        }
-
-        private static bool HasActiveNativeDisplay(DexOrchestrator orchestrator)
-        {
-            if(orchestrator==null)return false;
-            var session=orchestrator.CurrentSession;
-            if(orchestrator.IsRunning&&session!=null&&session.DisplayLease!=null&&session.DisplayLease.IsNativeDex)return true;
-            var retained=orchestrator.RetainedNativeLease;
-            return retained!=null&&retained.IsNativeDex&&retained.NativeStartRequested;
-        }
-
-        private void ShowNativeSingleWindow120Notice()
-        {
-            if(!HasActiveNativeDisplay(_orchestrator)||_experimentalFpsDialogOpen||_exitInProgress||IsDisposed||!IsHandleCreated)return;
-            _experimentalFpsDialogOpen=true;
-            try {
-                DesktopDialogs.Show(this,LocalizationService.Get("Fps.SingleNativeLimitBody"),
-                    LocalizationService.Get("Fps.SingleNativeLimitTitle"),MessageBoxButtons.OK,MessageBoxIcon.Information);
-            }
-            finally {_experimentalFpsDialogOpen=false;}
         }
 
         // All UI start/restart paths use this one gate. No device calls occur in the dialog.
         private Task<bool> ConfirmExperimentalFrameRateAsync(int fps)
         {
-            return ConfirmExperimentalFrameRateCore(fps, false);
+            return ConfirmDexFrameRateAsync(fps, GetSelectedDeviceRunSettings().VirtualDisplay.ActivationMode);
+        }
+
+        private Task<bool> ConfirmDexFrameRateAsync(int fps, DexDisplayMode mode)
+        {
+            return ConfirmDexFrameRateForDeviceAsync(fps, mode, _selectedDeviceIdentity);
+        }
+
+        private Task<bool> ConfirmDexFrameRateForDeviceAsync(int fps, DexDisplayMode mode, string identity)
+        {
+            return ConfirmExperimentalFrameRateCore(fps, mode == DexDisplayMode.Native, identity, 0);
         }
 
         private Task<bool> ConfirmSingleWindowFrameRateAsync(int fps, DexOrchestrator orchestrator)
         {
-            return ConfirmExperimentalFrameRateCore(fps, HasActiveNativeDisplay(orchestrator));
+            return ConfirmSingleWindowFrameRateForDeviceAsync(fps, orchestrator, _selectedDeviceIdentity, Math.Max(1, _selectedMode));
         }
 
-        private Task<bool> ConfirmExperimentalFrameRateCore(int fps, bool nativeSingleWindowLimit)
+        private Task<bool> ConfirmSingleWindowFrameRateForDeviceAsync(int fps, DexOrchestrator orchestrator, string identity, int mode)
+        {
+            return ConfirmExperimentalFrameRateCore(fps, SingleWindowUsesNativeCurtain(orchestrator), identity, mode);
+        }
+
+        private static string ExperimentalFrameRateBody(bool nativeCurtain)
+        { return ExperimentalFrameRateBodyForMode(nativeCurtain, 0); }
+
+        private static string ExperimentalFrameRateBodyForMode(bool nativeCurtain, int mode)
+        {
+            var prefix = nativeCurtain ? "ExperimentalFps" : "ExperimentalFpsLegacy";
+            return string.Join(Environment.NewLine + Environment.NewLine,
+                new[] { "Screen", "Risk", "Care", "Limit" }.Select(key => StoreUiText.Get(
+                    mode > 0 && key == "Screen" ? (nativeCurtain ? "ExperimentalFpsSingleNativeScreenWarning" :
+                        "ExperimentalFpsSingleScreenWarning") : prefix + key + "Warning", "")));
+        }
+
+        private Task<bool> ConfirmExperimentalFrameRateCore(int fps, bool nativeCurtain, string identity, int mode)
         {
             if (_exitInProgress || IsDisposed || Disposing) return Task.FromResult(false);
             if (!FrameRateRules.RequiresScreenOn(fps)) return Task.FromResult(true);
+            var consent = new ExperimentalFrameRateConsentService(System.IO.Path.GetDirectoryName(_settingsService.SettingsFilePath));
+            if (consent.IsAccepted(identity, mode, nativeCurtain)) return Task.FromResult(true);
             if (_experimentalFpsDialogOpen || !IsHandleCreated) return Task.FromResult(false);
             _experimentalFpsDialogOpen = true;
             try
             {
                 if (!Visible || WindowState == FormWindowState.Minimized) RequestWindowActivation();
-                var keys = new[] { "Screen", "Risk", "Care", "Limit" };
-                var body = string.Join(Environment.NewLine + Environment.NewLine,
-                    keys.Select(key => StoreUiText.Get("ExperimentalFps" + key + "Warning", "")));
-                if (nativeSingleWindowLimit)
-                    body = LocalizationService.Get("Fps.SingleNativeLimitBody") + Environment.NewLine + Environment.NewLine + body;
+                var body = ExperimentalFrameRateBodyForMode(nativeCurtain, mode);
                 using (var dialog = new DesktopDialog(
                     StoreUiText.Get("ExperimentalFpsWarningTitle", "Experimental 120 FPS"),
-                    body, false, MessageBoxButtons.OKCancel, MessageBoxDefaultButton.Button2))
+                    body, true, MessageBoxButtons.OKCancel, MessageBoxDefaultButton.Button2,
+                    StoreUiText.Get("ExperimentalFpsWarningRead", "I have read this warning.")))
                 {
                     dialog.SetPrimaryButtonText(StoreUiText.Get("ExperimentalFpsWarningAccept", "Start at 120 FPS"));
-                    return Task.FromResult(dialog.ShowDialog(this) == DialogResult.OK &&
-                        !_exitInProgress && !IsDisposed && Visible);
+                    dialog.SetCancelButtonText(LocalizationService.Get("Common.Cancel"));
+                    var accepted = dialog.ShowDialog(this) == DialogResult.OK && dialog.OptionChecked &&
+                        !_exitInProgress && !IsDisposed && Visible;
+                    if (accepted && !string.IsNullOrWhiteSpace(identity))
+                    {
+                        string error;
+                        if (!consent.TryAccept(identity, mode, nativeCurtain, out error))
+                            _logService.Warning(StoreUiText.Get("ExperimentalFpsConsentSaveFailed", "Could not save the 120 FPS acknowledgement.") + " " + error);
+                    }
+                    return Task.FromResult(accepted);
                 }
             }
             catch (Exception exception)

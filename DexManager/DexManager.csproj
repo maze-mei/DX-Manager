@@ -38,6 +38,9 @@
     <WarningLevel>4</WarningLevel>
   </PropertyGroup>
   <ItemGroup>
+    <Reference Include="QRCoder"><HintPath>Vendor\QRCoder\QRCoder.dll</HintPath><Private>False</Private></Reference>
+    <EmbeddedResource Include="Vendor\QRCoder\QRCoder.dll"><LogicalName>DX.QR.dll</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="Vendor\QRCoder\LICENSE.txt"><LogicalName>DX.QR.LICENSE.txt</LogicalName></EmbeddedResource>
     <Reference Include="System" />
     <Reference Include="System.Core" />
     <Reference Include="System.Drawing" />
@@ -47,6 +50,10 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="Forms\MainForm.Telemetry.cs" />
+    <Compile Include="Forms\MainForm.Playback.cs" />
+    <Compile Include="Services\SensorStream.cs" />
+    <Compile Include="Services\ViewerTitles.cs" />
     <Compile Include="Forms\MainForm.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -148,6 +155,7 @@
     <Compile Include="Forms\PhoneTransferStatusForm.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="Forms\MiniControlBarForm.Layered.cs" />
     <Compile Include="Forms\MiniControlBarForm.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -234,6 +242,7 @@
     <Compile Include="Services\ScrcpyLaunchCoordinator.cs" />
     <Compile Include="Services\ScrcpyService.cs" />
     <Compile Include="Services\ScrcpyPhoneKeepActive.cs" />
+    <Compile Include="Services\ScrcpyWindowPositionService.cs" />
     <Compile Include="Services\ScreenOffService.cs" />
     <Compile Include="Services\SingleWindowService.cs" />
     <Compile Include="Services\SettingsService.cs" />
@@ -353,6 +362,7 @@
   <ItemGroup>
     <Compile Include="Forms\StoreSettingCard.cs" />
     <Compile Include="Forms\StoreSettingsCatalog.cs" />
+    <Compile Include="Forms\SettingsForm.Sponsor.cs" />
     <Compile Include="Forms\SettingsForm.StoreLayout.cs" />
     <Compile Include="Forms\SettingsForm.StoreBindings.cs" />
   </ItemGroup>
@@ -367,6 +377,9 @@
   </ItemGroup>  <ItemGroup><Compile Include="Services\ForegroundWindowDiagnostic.cs" /></ItemGroup>
   <ItemGroup>
     <Compile Include="Services\PhonePowerKeyDispatcher.cs" />
+    <Compile Include="Services\PhoneDisplayController.cs" />
+    <Compile Include="Services\PhoneDisplayPolicyService.cs" />
+    <Compile Include="Services\ScrcpyScreenShortcut.cs" />
     <Compile Include="Services\NativeDexProtocol.cs" />
     <Compile Include="Services\NativeDexProcessController.cs" />
     <Compile Include="Services\NativeDexSessionService.cs" />
@@ -382,6 +395,7 @@
     <Compile Include="Services\GitHubReleaseSource.cs" />
     <Compile Include="Services\UpdateCheckService.cs" />
     <Compile Include="Services\PortableUpdateNoticeService.cs" />
+    <Compile Include="Services\ExperimentalFrameRateConsentService.cs" />
     <Compile Include="Forms\MainForm.Updates.cs" />
     <Compile Include="Forms\UpdateCheckDialog.cs" />
     <Compile Include="Forms\UpdateAvailableBanner.cs" />

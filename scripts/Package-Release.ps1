@@ -14,7 +14,7 @@ $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
 $solutionPath = Join-Path $repoRoot "DexManager.sln"
 $releaseRoot = Join-Path $repoRoot "DexManager\bin\Release"
 $distRoot = if ([string]::IsNullOrWhiteSpace($OutputRoot)) {
-    Join-Path $repoRoot "dist"
+    Join-Path $repoRoot "dist\Release"
 } else { [IO.Path]::GetFullPath($OutputRoot) }
 if ($PackageDirectoryName.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0) {
     throw "The package directory must be a single valid folder name."

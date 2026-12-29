@@ -42,7 +42,7 @@ namespace DexManager.Forms
                 EnvironmentCheck = _environmentCheckService,
                 KeyMapping = _keyMappingService,
                 MiniBar = _miniControlBarManager,
-                SelectedMode = _selectedMode,
+                SelectedMode = SelectedPage,
                 ModeSettingsDirty = _modeSettingsDirty
             };
         }
@@ -91,7 +91,8 @@ namespace DexManager.Forms
                 capture,
                 ShowMainWindow,
                 _logService,
-                _adbService);
+                _adbService,
+                SetMiniBarAutoHide);
             return context;
         }
 
@@ -193,7 +194,7 @@ namespace DexManager.Forms
             if (saveCurrentMode) SaveCurrentModeBeforeSwitch();
             if (_selectedDeviceContext != null)
             {
-                _selectedDeviceContext.SelectedMode = _selectedMode;
+                _selectedDeviceContext.SelectedMode = SelectedPage;
                 _selectedDeviceContext.ModeSettingsDirty =
                     _modeSettingsDirty;
             }
@@ -442,13 +443,16 @@ namespace DexManager.Forms
             RequestAllRuntimeShutdown(false);
         }
 
+        private Task _receiverShutdown;
         private void RequestAllRuntimeShutdown(bool windowsShutdown)
         {
-            foreach (var context in GetAllDeviceContexts())
+            var contexts = GetAllDeviceContexts();
+            foreach (var context in contexts)
             {
                 context.Runtime.Dex.RequestShutdown();
                 context.Runtime.SingleWindows.RequestShutdown();
                 context.Runtime.ScreenOff.RequestShutdown();
+                if (context.Runtime.PhoneDisplayPolicy != null) context.Runtime.PhoneDisplayPolicy.Dispose();
                 context.Runtime.FileTransfers.RequestShutdown();
                 if (windowsShutdown)
                 {
@@ -456,12 +460,16 @@ namespace DexManager.Forms
                     context.Runtime.CompanionGuardian
                         .RequestWindowsShutdown();
                 }
-                else
-                {
-                    context.Runtime.PhoneTransfers.RequestShutdown();
-                    context.Runtime.CompanionGuardian.RequestShutdown();
-                }
             }
+            if (windowsShutdown || _receiverShutdown != null) return;
+            var pending = new List<Task>();
+            foreach (var context in contexts)
+            {
+                var runtime = context.Runtime;
+                pending.Add(Task.Run(delegate { TryCleanup("phone transfer shutdown", runtime.PhoneTransfers.RequestShutdown); }));
+                pending.Add(Task.Run(delegate { TryCleanup("guardian shutdown", runtime.CompanionGuardian.RequestShutdown); }));
+            }
+            _receiverShutdown = Task.WhenAll(pending);
         }
 
         private void StopAllInteractiveContextsForWindowsShutdown()
@@ -528,24 +536,23 @@ namespace DexManager.Forms
 
         private async Task CleanupAllRuntimeSessionsAsync()
         {
+            var jobs = new List<Task>();
+            if (_receiverShutdown != null) jobs.Add(_receiverShutdown);
             foreach (var context in GetAllDeviceContexts())
             {
                 var serial = GetContextSerial(context);
-                await TryCleanupAsync(
-                    "DeX session " + GetContextDisplayName(context),
-                    delegate
-                    {
-                        return context.Runtime.Dex.ShutdownAsync(serial);
-                    }).ConfigureAwait(false);
-                await TryCleanupAsync(
-                    "single-window sessions " +
-                        GetContextDisplayName(context),
-                    delegate
-                    {
-                        return Task.Run(
-                            (Action)context.Runtime.SingleWindows.StopAll);
-                    }).ConfigureAwait(false);
+                var name = GetContextDisplayName(context);
+                jobs.Add(CleanupPhoneSessionsAsync(context, serial, name));
             }
+            await Task.WhenAll(jobs).ConfigureAwait(false);
+        }
+
+        private async Task CleanupPhoneSessionsAsync(DeviceUiContext context, string serial, string name)
+        {
+            await TryCleanupAsync("DeX session " + name,
+                () => context.Runtime.Dex.ShutdownAsync(serial)).ConfigureAwait(false);
+            await TryCleanupAsync("single-window sessions " + name,
+                () => Task.Run((Action)context.Runtime.SingleWindows.StopAll)).ConfigureAwait(false);
         }
 
         private void DisposeAllDeviceContexts()
@@ -569,6 +576,8 @@ namespace DexManager.Forms
                 TryCleanup("capture coordinator", context.Capture.Dispose);
                 TryCleanup("automatic hide", context.AutoHide.Dispose);
                 TryCleanup("key mapping", context.KeyMapping.Dispose);
+                if (context.Runtime.PhoneDisplayPolicy != null)
+                    TryCleanup("phone display policy", context.Runtime.PhoneDisplayPolicy.Dispose);
                 TryCleanup(
                     "screen-off service",
                     context.Runtime.ScreenOff.Dispose);

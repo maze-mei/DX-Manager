@@ -32,19 +32,22 @@ namespace DexManager.Forms {
    var b=new ThemedButton {Text=StoreUiText.Get(uid+".Content",fallback),Font=UiFonts.Pixels(14),Height=40,CornerRadius=6}; if(handler!=null)b.Click+=handler;return b;
   }
   private ThemedSelectControl _dexDisplayModeBox;
-  private CheckBox _nativeBluetoothAudioBox,_native120AutoSwitchBox,_autoSaveLogsBox;
+  private CheckBox _nativeBluetoothAudioBox,_autoSaveLogsBox;
+  private CheckBox _miniBarInsideBox, _miniBarAutoHideBox, _rememberWindowPositionBox;
   private void LoadDexDisplayMode() {
    if(_dexDisplayModeBox==null)return;
    var identity=ResolveStoreTargetIdentity();
-   var value=string.IsNullOrWhiteSpace(identity)?_settings.VirtualDisplay:_settings.GetOrCreateDeviceRunSettings(identity).VirtualDisplay;
+   var target=GetSelectedWirelessDeviceOption();
+   var connected=target!=null && target.Connected && !string.IsNullOrWhiteSpace(identity);
+   var value=connected?_settings.GetOrCreateDeviceRunSettings(identity).VirtualDisplay:null;
    bool wasLoading=_loadingStoreValues;_loadingStoreValues=true;
    try {
-    _dexDisplayModeBox.SelectedIndex=value.ActivationMode==DexDisplayMode.LegacyOverlay?1:0;
-    _nativeBluetoothAudioBox.Checked=value.KeepBluetoothAudioOnDexStart;
-    _native120AutoSwitchBox.Checked=_settings.Features.AutoSwitchToLegacyFor120Fps;
-    _autoSaveLogsBox.Checked=_settings.Features.AutoSaveSessionLogs;
-    _nativeBluetoothAudioBox.Enabled=value.ActivationMode==DexDisplayMode.Native;
-    _native120AutoSwitchBox.Enabled=_nativeBluetoothAudioBox.Enabled;
+    _dexDisplayModeBox.Enabled=connected;
+    _dexDisplayModeBox.SelectedIndex=connected && value.ActivationMode==DexDisplayMode.LegacyOverlay?1:0;
+    _nativeBluetoothAudioBox.Checked=connected && value.KeepBluetoothAudioOnDexStart;
+    _autoSaveLogsBox.Checked=PortableOnboardingService.PreviewAutomaticLogs || _settings.Features.AutoSaveSessionLogs;
+    _autoSaveLogsBox.Enabled=!PortableOnboardingService.PreviewAutomaticLogs;
+    _nativeBluetoothAudioBox.Enabled=connected && value.ActivationMode==DexDisplayMode.Native;
    } finally {_loadingStoreValues=wasLoading;}
   }
   private void InitializeStoreControls() {
@@ -54,8 +57,13 @@ namespace DexManager.Forms {
    _storeEditors["DexDisplayModeSelector"]=_dexDisplayModeBox;
    _nativeBluetoothAudioBox=new ThemedCheckBox();
    _storeEditors["NativeBluetoothAudioToggle"]=_nativeBluetoothAudioBox;
-   _native120AutoSwitchBox=new ThemedCheckBox();_storeEditors["Native120AutoSwitchToggle"]=_native120AutoSwitchBox;
    _autoSaveLogsBox=new ThemedCheckBox();_storeEditors["AutoSaveSessionLogsToggle"]=_autoSaveLogsBox;
+   _miniBarInsideBox=new ThemedCheckBox();_storeEditors["MiniBarInsideToggle"]=_miniBarInsideBox;
+   _miniBarAutoHideBox=new ThemedCheckBox();_storeEditors["MiniBarAutoHideToggle"]=_miniBarAutoHideBox;
+   _rememberWindowPositionBox=new ThemedCheckBox();_storeEditors["RememberWindowPositionToggle"]=_rememberWindowPositionBox;
+   _storeEditors["ResetWindowPositionsButton"]=StoreAction("ResetWindowPositionsButton","모두 초기화",delegate {
+    SaveStoreScope(settings=>{settings.ScrcpyWindowPositions.Clear();settings.WindowPositionResetGeneration++;},false);
+   });
    _languageBox=CreateSelect();foreach(AppLanguage v in Enum.GetValues(typeof(AppLanguage)))_languageBox.Items.Add(new LanguageOption(v));
    _themeBox=CreateSelect();foreach(AppTheme v in Enum.GetValues(typeof(AppTheme)))_themeBox.Items.Add(new ThemeOption(v));
    _miniControlBarSideBox=CreateSelect();foreach(MiniControlBarSide v in Enum.GetValues(typeof(MiniControlBarSide)))_miniControlBarSideBox.Items.Add(new MiniControlBarSideOption(v));
@@ -77,10 +85,16 @@ namespace DexManager.Forms {
    _wirelessDeviceBox=CreateSelect();_wirelessDeviceBox.SelectedIndexChanged+=WirelessDeviceBox_SelectedIndexChanged;
    _companionDeviceSelector=CreateSelect();_companionDeviceSelector.SelectionChangeCommitted+=delegate {if(!_storeUiReady)return;_wirelessDeviceBox.SelectedIndex=_companionDeviceSelector.SelectedIndex;};
    _wirelessHostBox=StorePath();_wirelessPortBox=StoreNumber(1,65535);_wirelessAutoReconnectBox=new ThemedCheckBox();_wirelessStatusLabel=new UiLabel {AutoSize=false};
-   _pairingPortBox=StoreNumber(1,65535);_pairingCodeBox=StorePath();_pairingCodeBox.UsePasswordMask=true;_pairingCodeBox.MaxLength=6;
+   _pairingPortBox=StoreNumber(1,65535);_pairingPortBox.AllowBlank=true;_pairingPortBox.Text=string.Empty;_pairingCodeBox=StorePath();_pairingCodeBox.UsePasswordMask=true;_pairingCodeBox.MaxLength=6;
    _wirelessPrepareButton=StoreAction("ConnectionPrepareButton","USB 무선 준비",WirelessPrepareButton_Click);
    _wirelessConnectButton=StoreAction("ConnectionConnectButton","연결",WirelessConnectButton_Click);
    _wirelessDisconnectButton=StoreAction("ConnectionDisconnectButton","해제",WirelessDisconnectButton_Click);
+   _storeEditors["SensorQr"]=StoreAction("SensorQr","QR 페어링",QrClicked);
+   _storeEditors["SensorTls"]=StoreAction("SensorTls","USB → Wi-Fi (TLS)",TlsClicked);
+   _pairingPortBox.CenterText=false;
+   _pairingPortBox.PlaceholderText=StoreUiText.Get("ConnectionPairingPortBox.PlaceholderText","페어링 포트");
+   _pairingCodeBox.PlaceholderText=StoreUiText.Get("ConnectionPairingCodeBox.PlaceholderText","6자리 코드");
+   _storeEditors["WirelessResetButton"]=StoreAction("WirelessResetButton","무선 연결 초기화",WirelessResetClicked);
    _pairButton=StoreAction("ConnectionPairButton","페어링",PairButton_Click);
    _displayCleanupStatusLabel=new UiLabel {AutoSize=false};_bundleStateText=new UiLabel {Text=LocalizationService.Get("Settings.DisplayCleanupChecking")};_installStateText=new UiLabel {Text=LocalizationService.Get("Settings.DisplayCleanupChecking")};
    _companionInstallButton=StoreAction("CompanionInstallButton","설치 / 업데이트",CompanionInstallButton_Click);
@@ -119,8 +133,9 @@ namespace DexManager.Forms {
   }
   private List<Control> BuildStoreSettingsPages() {
    InitializeStoreControls();var result=new List<Control>();
-   foreach(var pageName in new[]{"General","Connection","Paths","Input","Diagnostics","About","Companion"}) {
+   foreach(var pageName in new[]{"General","Connection","Paths","Input","Diagnostics","About","Companion","Sponsor"}) {
     var page=(FlowLayoutPanel)CreatePage();page.Padding=new Padding(0,0,16,16);
+    if(pageName=="Sponsor") {BuildSponsorPage(page);result.Add(page);continue;}
     if(pageName=="About") {BuildStoreAbout(page);result.Add(page);continue;}
     page.Controls.Add(new UiLabel {Text=StoreUiText.Get(pageName+"Heading.Text",pageName),Font=UiFonts.Pixels(20,true),ForeColor=_theme.TextPrimary,AutoSize=true,Margin=new Padding(0,0,0,6),Tag="primary"});
     page.Controls.Add(new UiLabel {Text=StoreUiText.Get(pageName+"Description.Text",""),Font=UiFonts.Pixels(14),ForeColor=_theme.TextSecondary,AutoSize=true,MaximumSize=new Size(CardWidth,0),Margin=new Padding(0,0,0,14)});
@@ -129,7 +144,11 @@ namespace DexManager.Forms {
       AddStoreSectionLabel(page,"PathsTransferHeading.Text","파일 전송 경로",true);
       AddStoreSectionLabel(page,"PathsTransferDescription.Text","PC와 휴대폰 사이의 전송 대상 폴더를 설정합니다.",false);
      }
-     var card=new StoreSettingCard(StoreUiText.Get(spec.Uid+".Header",spec.Header),StoreUiText.Get(spec.Uid+".Description",spec.Description),spec.Symbol,spec.Parent.Length>0,spec.Expander) {Width=CardWidth,Tag=spec.Uid};
+     var description = spec.Uid=="DiagnosticsAutoSaveLogs" && PortableOnboardingService.PreviewAutomaticLogs
+      ? (LocalizationService.IsKorean ? "프리뷰에서는 세션 로그와 상세 진단 로그를 logs 폴더에 자동 저장합니다." :
+         "This preview automatically saves session and diagnostic logs in the logs folder.")
+      : StoreUiText.Get(spec.Uid+".Description",spec.Description);
+     var card=new StoreSettingCard(StoreUiText.Get(spec.Uid+".Header",spec.Header),description,spec.Symbol,spec.Parent.Length>0,spec.Expander) {Width=CardWidth,Tag=spec.Uid};
      _storeCards[spec.Uid]=card;
      if(spec.Parent.Length>0)_storeCards[spec.Parent].ChildrenPanel.Controls.Add(card);else page.Controls.Add(card);
      AddStoreEditors(card,spec);
@@ -233,7 +252,15 @@ namespace DexManager.Forms {
     if(entry.Kind=="Grid") {card.WideContent=true;width=CardWidth-36;control.AutoSize=false;
      control.SizeChanged+=delegate {card.EditorHeight=control.Height;card.Reflow();};maxHeight=control.Height;}
     int height=entry.Kind=="Grid"?maxHeight:40;
-    if(!string.IsNullOrEmpty(entry.Header)) {
+    if(spec.Uid=="ConnectionPairingCard") {
+     if(control==_pairingPortBox || control==_pairingCodeBox) {
+      var caption=control==_pairingPortBox ? StoreUiText.Get("ConnectionPairingPortLabel.Text","페어링 포트") : StoreUiText.Get("ConnectionPairingCodeLabel.Text","6자리 페어링 코드");
+      var header=new UiLabel {Text=caption,AutoSize=false,Font=UiFonts.Pixels(14),TextAlign=ContentAlignment.MiddleLeft,Bounds=new Rectangle(x,0,width,20)};
+      control.AccessibleName=caption;
+      card.RegisterEditorBounds(header);card.EditorHost.Controls.Add(header);
+     }
+     control.Bounds=new Rectangle(x,24,width,height);maxHeight=64;
+    } else if(!string.IsNullOrEmpty(entry.Header)) {
      var header=new UiLabel {Text=StoreUiText.Get(entry.Uid+".Header",entry.Header),Font=UiFonts.Pixels(12),Bounds=new Rectangle(x,0,width,20)};card.RegisterEditorBounds(header);card.EditorHost.Controls.Add(header);control.Bounds=new Rectangle(x,22,width,height);maxHeight=Math.Max(maxHeight,62);
     } else control.Bounds=new Rectangle(x,0,width,height);
     if(control is RadioButton) { ((RadioButton)control).AutoSize=false; ((RadioButton)control).TextAlign=ContentAlignment.MiddleLeft; control.Height=40; }

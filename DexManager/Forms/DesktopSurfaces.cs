@@ -6,7 +6,7 @@ using System.Windows.Forms;
 namespace DexManager.Forms
 {
     internal enum UiSymbol { None, Display, Launch, Phone, Keyboard, Mouse, Moon,
-        Close, Settings, Help, Refresh, List, Link, Folder, Information, Power, Language, Palette, Usb, Wifi, Menu, Chevron, Options, Apps, ScreenOff, ScreenOn, Fullscreen, ResetSize, Capture, Manager, ChevronUp, Save }
+        Close, Settings, Help, Refresh, List, Link, Folder, Information, Power, Language, Palette, Usb, Wifi, Menu, Chevron, Options, Apps, ScreenOff, ScreenOn, Fullscreen, ResetSize, Capture, Manager, ChevronUp, Save, Sponsor }
 
     internal static class DesktopSurface
     {
@@ -110,6 +110,7 @@ namespace DexManager.Forms
         // Outline icons are independent of newer Windows icon fonts.
         public static void DrawIcon(Graphics graphics, UiSymbol symbol, Rectangle bounds, Color color)
         {
+            if (symbol == UiSymbol.Sponsor) { SponsorButton.DrawMark(graphics, 2, bounds, color); return; }
             if (FluentIconRenderer.TryDraw(graphics, symbol, bounds, color)) return;
             var state = graphics.Save();
             graphics.TranslateTransform(bounds.X, bounds.Y);

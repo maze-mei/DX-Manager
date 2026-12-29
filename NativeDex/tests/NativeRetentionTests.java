@@ -17,6 +17,7 @@ public final class NativeRetentionTests {
             state.policy(legacy);
             check(!state.tick(30199),"Native grace keeps the display until its deadline"+legacy);
             check(state.tick(30200),"Native grace ends at30 seconds"+legacy);
+            check(state.expired(),"Companion receives expiry rather than an explicit stop"+legacy);
         }
         NativeRetentionState s=new NativeRetentionState(30,0);long owner=s.attach(0);s.detach(owner,1000);
         long restored=s.attach(30000);s.ping(restored,31000);
@@ -55,7 +56,17 @@ public final class NativeRetentionTests {
             PrintWriter output=new PrintWriter(first.getOutputStream(),true);output.println("ATTACH "+TOKEN);
             BufferedReader in=new BufferedReader(new InputStreamReader(first.getInputStream(),StandardCharsets.UTF_8));
             check(in.readLine().equals("DXND1|"+TOKEN+"|READY|73|1600|900|150|1111|2222"),"Authenticated attachment returns the original display and both owner PIDs");
-            first.close();
+            try(Socket watch=new Socket("127.0.0.1",NativeControlServer.PORT)) {
+                watch.setSoTimeout(1500);
+                PrintWriter poll=new PrintWriter(watch.getOutputStream(),true);
+                BufferedReader response=new BufferedReader(new InputStreamReader(watch.getInputStream(),StandardCharsets.US_ASCII));
+                poll.println("CURTAIN "+TOKEN);
+                check("ACTIVE".equals(response.readLine()),"phone curtain observes the attached Native control");
+                first.close();
+                long expiry=now()+1000;while(state.connected()&&now()<expiry)Thread.sleep(10);
+                poll.println("CHECK");
+                check(response.readLine()==null&&!state.connected(),"independent curtain socket loses permission when Native alone disconnects");
+            }
             long until=now()+1000;while(state.connected()&&now()<until)Thread.sleep(10);
             check(!state.connected()&&!state.tick(now()),"Closing the ADB-forwarded socket retains the native engine");
             String policy;

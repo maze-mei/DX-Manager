@@ -90,7 +90,17 @@ namespace DexManager.Forms
             }
         }
 
-        private void ShowLocalUpdateNotice(bool existingInstallation, string directory)
+        private string _pendingUpdateDirectory;
+
+        private void ShowPendingUpdateNotice()
+        {
+            var directory = _pendingUpdateDirectory;
+            if (directory == null || _exitInProgress || IsDisposed || !Visible) return;
+            _pendingUpdateDirectory = null;
+            ShowLocalUpdateNotice(true, directory, false);
+        }
+
+        private void ShowLocalUpdateNotice(bool existingInstallation, string directory, bool trayStartup)
         {
             try
             {
@@ -98,10 +108,15 @@ namespace DexManager.Forms
                 if (notices.ShouldShowNotice(existingInstallation))
                 {
                     var version = typeof(MainForm).Assembly.GetName().Version.ToString(3);
+                    if (trayStartup)
+                    {
+                        _pendingUpdateDirectory = directory;
+                        return;
+                    }
                     var text = string.Join(Environment.NewLine + Environment.NewLine,
-                        new[] { "Intro", "Fps", "ScreenOff", "Scrcpy", "Companion" }
+                        new[] { "Intro", "Fps", "ScreenOff", "Mirroring", "Telemetry", "Wireless", "Convenience", "Fixes" }
                         .Select(key => string.Format(StoreUiText.Get("UpdateNotice" + key, ""),
-                            version, DisplayCleanupPermissionService.BundledVersionName)));
+                            version)));
                     using (var dialog = new DesktopDialog(
                         string.Format(StoreUiText.Get("UpdateNoticeTitle", "What's new in DX Manager {0}"),
                             version),

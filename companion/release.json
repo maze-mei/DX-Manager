@@ -1,14 +1,14 @@
 {
   "VersionName": "3.0.0",
-  "VersionCode": 16,
+  "VersionCode": 18,
   "PackageName": "io.github.mazemei.dxdisplaycleanup",
   "ApkRelativePath": "release/DX-Companion.apk",
-  "ApkSha256": "43443968AFA2DCF59DA251A3EA909AC5A55064DF8E8158A11C369BACB26F6A29",
+  "ApkSha256": "17F836ED60E7B321EE6C50CBCC4DC6FC8330CCC4E7ED748A8F966094BB73B815",
   "CertificateSha256": "AD615803C63760439750C36801E8152AB8664C60EE481EF1473F1DF5E80733BE",
   "OriginalWorkroom": "Store",
   "OriginalCommit": "867f384",
   "MaintainedByWorkroom": "GitHub",
-  "ChangedAt": "2026-11-08T20:01:15+09:00",
+  "ChangedAt": "2026-12-13T00:41:25+09:00",
   "SourceFiles": [
     {
       "Path": ".gitignore",
@@ -48,7 +48,7 @@
     },
     {
       "Path": "app/build.gradle",
-      "Sha256": "161D6FF1DEF49343BE95CC879D76C8FFB8B7DA8998B7CA331C81C20028C806BE"
+      "Sha256": "FD13E099F28858B3A5B8F49FF19E8DD45C763825777F2E338A6A0E318135D917"
     },
     {
       "Path": "app/src/main/AndroidManifest.xml",
@@ -72,15 +72,15 @@
     },
     {
       "Path": "app/src/main/java/io/github/mazemei/dxdisplaycleanup/ForegroundAppAccessibilityService.java",
-      "Sha256": "5A1E5F9EFE07BE559384B89EF3BC8066B1F1CDCAD615C12C4B9BA5D79C1BECCF"
+      "Sha256": "41232AA85CDE6BDACC41C553FA39C112A287648AE59FA1A13CDC3DFF8BD63111"
     },
     {
       "Path": "app/src/main/java/io/github/mazemei/dxdisplaycleanup/ForegroundAppChannel.java",
-      "Sha256": "B52BC7476A063D992FD517C4AC67996F9C6830CA82591C9F501E090859A070F8"
+      "Sha256": "9008877B0E42461757F44E1EA57D3A7AEDE1BB68E34A3DE8CC9DD0F58353060A"
     },
     {
       "Path": "app/src/main/java/io/github/mazemei/dxdisplaycleanup/ForegroundAppRegistry.java",
-      "Sha256": "88B14807630275F01998DE6EF7F961E90C50F773F8E42FE337D31A4382F1FCCD"
+      "Sha256": "6BAE562790B2AB6B47725D5ABC668350324223B317F8C3CFA8EC945459D1D789"
     },
     {
       "Path": "app/src/main/java/io/github/mazemei/dxdisplaycleanup/ForegroundWindowDetails.java",
@@ -104,7 +104,7 @@
     },
     {
       "Path": "app/src/main/java/io/github/mazemei/dxdisplaycleanup/MainActivity.java",
-      "Sha256": "32079CB4E3B03FC36159DDF3353DBCCB361DD2ADE3230F4544107C36361E1E33"
+      "Sha256": "6CA6B2C8388D0DD0AED5EC31DA909A6837FBAFD1112769B0F9BDB754AB5E1B48"
     },
     {
       "Path": "app/src/main/java/io/github/mazemei/dxdisplaycleanup/NativeDensityRestorePolicy.java",
@@ -148,11 +148,11 @@
     },
     {
       "Path": "app/src/main/java/io/github/mazemei/dxdisplaycleanup/PhoneTransferPlanner.java",
-      "Sha256": "BFCB3095E010101BBD09BCFB0DA01D37B900527ADFCE8B96B02FFD88A538440C"
+      "Sha256": "929B250BB370CB11BFF3ED76A78B45E06779F22239D9106CC6B7F75706BF9827"
     },
     {
       "Path": "app/src/main/java/io/github/mazemei/dxdisplaycleanup/PhoneTransferService.java",
-      "Sha256": "0A43A77486F413A985FF36A9DA06924756B3BE7013DF315565DCACF57205F2C3"
+      "Sha256": "28ADEBFC4077D5DA9ECD74478BB25CFA1BE204BA860202712820DB8954C237BF"
     },
     {
       "Path": "app/src/main/java/io/github/mazemei/dxdisplaycleanup/RetainedSessionPolicy.java",
@@ -160,7 +160,7 @@
     },
     {
       "Path": "app/src/main/java/io/github/mazemei/dxdisplaycleanup/SessionGuardianService.java",
-      "Sha256": "3FBC43B4FE80E7A9F10B481B9280AC9D451E4CAF2BAAD975FE309A2C6D957C71"
+      "Sha256": "21C936355F05232F17173F0E9BEF12B9126708230E9A52BA409BF2F1A3632072"
     },
     {
       "Path": "app/src/main/java/io/github/mazemei/dxdisplaycleanup/ShareToPcActivity.java",
@@ -452,7 +452,7 @@
     },
     {
       "Path": "app/src/test/java/io/github/mazemei/dxdisplaycleanup/ForegroundAppRegistryTest.java",
-      "Sha256": "0AD62587471609F6AF3E8C9A29EF6F43125981CE7F64275E147760C94ED65353"
+      "Sha256": "F725979AFB9459FF9248328B6124BAFA10F3936BD80A160E55D62EA1B06A6F62"
     },
     {
       "Path": "app/src/test/java/io/github/mazemei/dxdisplaycleanup/ForegroundWindowDetailsTest.java",

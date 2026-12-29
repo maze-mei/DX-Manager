@@ -46,6 +46,8 @@ namespace DexManager.Forms
 
         private void CloseAttachedWindowsForTray()
         {
+            foreach (var context in GetAllDeviceContexts())
+                context.Capture.CancelPendingCapture();
             var windows = new List<Form>();
             foreach (Form window in Application.OpenForms)
             {
@@ -78,6 +80,22 @@ namespace DexManager.Forms
             });
         }
 
+        private void SetMiniBarAutoHide(bool enabled)
+        {
+            try
+            {
+                _settingsService.UpdateAndSave(_settings,
+                    settings => settings.Features.MiniControlBarAutoHide = enabled);
+            }
+            catch (Exception error)
+            {
+                _logService.Warning(LocalizationService.Format("Log.MiniBar.AutoHideSaveFailed", error.Message));
+            }
+            foreach (var context in GetAllDeviceContexts()) context.MiniBar.RefreshAutoHide();
+            if (_settingsForm != null && !_settingsForm.IsDisposed)
+                _settingsForm.SynchronizeMiniBarAutoHide();
+        }
+
         private void ShowMainWindow()
         {
             RunOnUi(delegate
@@ -90,6 +108,7 @@ namespace DexManager.Forms
                 RefreshUpdateBanner();
                 WindowState = FormWindowState.Normal;
                 Activate();
+                ShowPendingUpdateNotice();
             });
         }
 
@@ -151,6 +170,7 @@ namespace DexManager.Forms
                 catch (Exception ex) { _logService.Error("Could not resume capture hotkeys.", ex); }
             }
         }
+        private bool _lastReceiverEnabled;
         private void ApplyGeneralSettingsChanges(bool defaultsRestored)
         {
             _logService.ConfigureAutomaticLogs(_settings.Features.AutoSaveSessionLogs,AppDomain.CurrentDomain.BaseDirectory);
@@ -204,7 +224,9 @@ namespace DexManager.Forms
                 context.Runtime.PhoneTransfers.ApplySettings();
             }
             _wirelessAdbService.SynchronizeTargetWithSettings();
-            if (_settings.Features.PhoneToPcTransferEnabled)
+            var startReceiver = !_lastReceiverEnabled && _settings.Features.PhoneToPcTransferEnabled;
+            _lastReceiverEnabled = _settings.Features.PhoneToPcTransferEnabled;
+            if (startReceiver)
             {
                 foreach (var context in GetAllDeviceContexts())
                 {
@@ -269,6 +291,7 @@ namespace DexManager.Forms
             if (_exitInProgress) return;
 
             _exitInProgress = true;
+            StopSensors();
             _logService.Diagnostic("Shutdown", "Explicit application exit requested.");
             TraceExitState("before-runtime-shutdown-request");
             RequestAllRuntimeShutdown();

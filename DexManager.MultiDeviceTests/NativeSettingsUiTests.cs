@@ -56,7 +56,7 @@ internal static class NativeSettingsUiTests {
     runEnvironmentCheck:()=>new[]{
      new EnvironmentCheckItem {Name="ADB",Message=@"E:\Synthetic preview path\tools\scrcpy\adb.exe"},
      new EnvironmentCheckItem {Name="scrcpy",Message=@"E:\Synthetic preview path\tools\scrcpy\scrcpy.exe"},
-     new EnvironmentCheckItem {Name="Version",Message="5.0.1"},
+     new EnvironmentCheckItem {Name="Version",Message="5.2"},
      new EnvironmentCheckItem {Name="Windows",Message="Windows 11"},
      new EnvironmentCheckItem {Name="Phone",Message="Test phone-b"}
     })){
@@ -83,10 +83,18 @@ internal static class NativeSettingsUiTests {
     var audioCard=(Control)cards["ConnectionNativeBluetoothAudio"];Check(audioCard.Height>=64&&bluetooth.Visible,"Bluetooth option is laid out in both languages and themes");
     using(var bitmap=new Bitmap(form.Width,form.Height)){form.DrawToBitmap(bitmap,new Rectangle(Point.Empty,form.Size));bitmap.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Settings-"+lang+"-"+theme+".png"),ImageFormat.Png);}
     var modeCard=(Control)cards["ConnectionDexDisplayMode"];
-    Check(ReferenceEquals(audioCard.Parent.Parent,modeCard)&&
-          ReferenceEquals(((Control)cards["ConnectionNative120AutoSwitch"]).Parent.Parent,modeCard),
-          "Both native preferences are grouped under the DeX selector");
+    Check(ReferenceEquals(audioCard.Parent.Parent,modeCard)&&!cards.Contains("ConnectionNative120AutoSwitch"),
+          "Native audio stays grouped and obsolete automatic120 switching is removed");
     var suffix=lang+"-"+theme;
+    ShowPage(form,7);
+    var sponsorLinks=Controls(form).Where(c=>c.GetType().Name=="SponsorButton").OrderBy(c=>c.Left).ToArray();
+    Check(sponsorLinks.Length==3 && sponsorLinks.All(c=>c.Enabled && c.Visible && c.Size==sponsorLinks[0].Size && c.Top==sponsorLinks[0].Top),"three aligned enabled sponsor links");
+    Check(sponsorLinks.Select(c=>c.Text).SequenceEqual(new[]{"Buy Me a Coffee","PayPal","GitHub Sponsors"}),"sponsor order");
+    var navLinks=(IList)Field(form,"_navigationButtons");
+    Check(((Control)navLinks[7]).Bottom<=((Control)navLinks[5]).Top,"sponsor above about");
+    Capture(form,"Sponsors-"+suffix);
+    ShowPage(form,5);
+    Check(!sponsorLinks[0].Visible,"About replaces sponsor page");
     form.Height=1040;
     ShowPage(form,3);
     var input=(Control)cards["InputAiEnterCard"];
@@ -118,6 +126,52 @@ internal static class NativeSettingsUiTests {
           "File transfer paths heading precedes the transfer settings");
     Capture(form,"SettingsPaths-"+suffix);
     visibleDevices=new DeviceRegistrySnapshot();
+    Select(target,-1);
+    var offline=settings.GetOrCreateDeviceWirelessConnection("phone-a",false);
+    offline.Mode=AdbConnectionMode.Wireless;offline.AutoReconnect=true;
+    offline.WirelessHost="192.0.2.7";offline.WirelessPort=37100;
+    settings.VirtualDisplay.ActivationMode=DexDisplayMode.LegacyOverlay;
+    form.RefreshSelectedDeviceContext();
+    Check(Selected(selector)==0,"disconnected default shows Native DeX");
+    Check(Selected(target)>=0 && ((RadioButton)Field(form,"_wirelessConnectionBox")).Checked,"saved phone editable offline");
+    ShowPage(form,1);
+    var portField=(Control)Field(form,"_pairingPortBox");
+    var codeField=(Control)Field(form,"_pairingCodeBox");
+    var pairButton=(Control)Field(form,"_pairButton");
+    var resetCard=(Control)cards["WirelessResetCard"];
+    var tlsCard=(Control)cards["SensorTlsCard"];
+    Check(resetCard.Parent==tlsCard.Parent && resetCard.Top>=tlsCard.Bottom,"reset follows encrypted connection");
+    Check(portField.Top==codeField.Top && portField.Top==pairButton.Top && portField.Top>=20,"pairing input baseline");
+    foreach(var box in new[]{portField,codeField}) {
+     Check(box.Parent.Controls.OfType<Label>().Any(h=>h.Left==box.Left && h.Bottom<=box.Top && h.Text==box.AccessibleName),"pairing label remains above editor");
+     Check(box.Text.Length==0 && !string.IsNullOrEmpty((string)box.GetType().GetProperty("PlaceholderText").GetValue(box,null)),"empty hint is not a field value");
+     box.Text="12345";Check(box.Text=="12345","typed digits replace hint");
+     box.Text="";pairButton.Focus();Application.DoEvents();Check(box.Text.Length==0,"clearing and leaving keeps field blank");
+    }
+    var wirelessCard = (Control)cards["ConnectionWirelessExpander"];
+    var outer = wirelessCard.Parent as ScrollableControl;
+    if (outer != null) outer.ScrollControlIntoView(wirelessCard);
+    Application.DoEvents();
+    Capture(form,"WirelessFields-"+suffix);
+    using(var shot=new Bitmap(wirelessCard.Width,wirelessCard.Height)) {
+     wirelessCard.DrawToBitmap(shot,new Rectangle(Point.Empty,wirelessCard.Size));
+     shot.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"WirelessGroup-"+suffix+".png"),ImageFormat.Png);
+    }
+    ((RadioButton)Field(form,"_usbConnectionBox")).Checked=true;
+    Application.DoEvents();
+    offline=settings.FindDeviceWirelessConnection("phone-a");
+    Check(offline.Mode==AdbConnectionMode.Usb && !offline.AutoReconnect && offline.WirelessHost=="192.0.2.7","offline USB switch preserves address and clears auto reconnect");
+    var peer=settings.GetOrCreateDeviceWirelessConnection("phone-b",false);
+    peer.Mode=AdbConnectionMode.Wireless;peer.AutoReconnect=true;peer.WirelessHost="192.0.2.8";peer.WirelessPort=37008;
+    settings.Connection.WirelessHost=offline.WirelessHost;settings.Connection.WirelessPort=offline.WirelessPort;
+    wifi.ResetWireless("phone-a",new string[0]);
+    var reset=store.Load();
+    var cleaned=reset.FindDeviceWirelessConnection("phone-a");
+    Check(cleaned.Mode==AdbConnectionMode.Usb && !cleaned.AutoReconnect && cleaned.WirelessPort==5555 &&
+        string.IsNullOrEmpty(cleaned.WirelessHost) && string.IsNullOrEmpty(reset.Connection.WirelessHost),"reset removes saved address and legacy copy");
+    Check(reset.FindDeviceWirelessConnection("phone-b").WirelessHost=="192.0.2.8" &&
+        reset.GetOrCreateDeviceRunSettings("phone-a").VirtualDisplay.ActivationMode==DexDisplayMode.LegacyOverlay,"reset preserves phone B and DeX preferences");
+    form.RefreshSelectedDeviceContext();
     Select(target,-1);
     ShowPage(form,4);
     form.GetType().GetMethod("RefreshStoreEnvironment",Hidden).Invoke(form,null);

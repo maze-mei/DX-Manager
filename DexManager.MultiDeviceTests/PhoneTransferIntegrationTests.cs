@@ -103,15 +103,15 @@ internal static class PhoneTransferIntegrationTests
             var bundle = verifierType.GetMethod("InspectBundledApk").Invoke(verifier, null);
             Check(bundle.GetType().GetProperty("State").GetValue(bundle, null).ToString() == "Ready",
                 "actual verifier accepts the signed shared Companion bundle");
-            Check((int)verifierType.GetField("BundledVersionCode").GetRawConstantValue() == 16,
-                "release bundle uses official Companion code16");
-            Check(Eligible("Granted", 16), "verified shared Companion code16 is eligible for transfer registration");
-            Check(Eligible("Ready", 16), "file transfer can connect when cleanup permission has not been granted");
-            Check(Eligible("Granted", 17), "a newer verified official version remains eligible");
+            Check((int)verifierType.GetField("BundledVersionCode").GetRawConstantValue() == 18,
+                "release bundle uses official Companion code18");
+            Check(Eligible("Granted", 18), "verified shared Companion code18 is eligible for transfer registration");
+            Check(Eligible("Ready", 18), "file transfer can connect when cleanup permission has not been granted");
+            Check(Eligible("Granted", 19), "a newer verified official version remains eligible");
             Check(!Eligible("Granted", 15) && !Eligible("Granted", 7) && !Eligible("Ready", 0), "older official versions stay rejected");
             foreach (var state in new[] { "NoDevice", "NotInstalled", "VerificationFailed", "Error" })
-                Check(!Eligible(state, 16), "untrusted or unavailable installation remains rejected: " + state);
-            Check(!Eligible("Granted", 16, "another-phone"), "another phone cannot configure the current transfer session");
+                Check(!Eligible(state, 18), "untrusted or unavailable installation remains rejected: " + state);
+            Check(!Eligible("Granted", 18, "another-phone"), "another phone cannot configure the current transfer session");
             var certificateReader = typeof(AdbService).Assembly.GetType("DexManager.Utils.ApkSigningCertificateReader");
             var foreignCertificate = (string)certificateReader.GetMethod("ReadSingleV2CertificateSha256",
                 BindingFlags.Public | BindingFlags.Static).Invoke(null, new object[] {

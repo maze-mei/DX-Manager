@@ -35,15 +35,14 @@ namespace DexManager.Forms {
    };
   }
   private void AttachStoreBindings() {
-   BindStoreToggle(_native120AutoSwitchBox,(s,v)=>s.Features.AutoSwitchToLegacyFor120Fps=v);
-   BindStoreToggle(_autoSaveLogsBox,(s,v)=>s.Features.AutoSaveSessionLogs=v);
+   if(!PortableOnboardingService.PreviewAutomaticLogs)
+    BindStoreToggle(_autoSaveLogsBox,(s,v)=>s.Features.AutoSaveSessionLogs=v);
    Activated+=delegate {if(_storeUiReady&&!IsDisposed)LoadDexDisplayMode();};
    _dexDisplayModeBox.SelectionChangeCommitted+=delegate {
     if(!_storeUiReady||_loadingStoreValues||_loadingWirelessDevice)return;
     var identity=ResolveStoreTargetIdentity();var mode=_dexDisplayModeBox.SelectedIndex==1?DexDisplayMode.LegacyOverlay:DexDisplayMode.Native;
     SaveStoreScope(settings=>{if(string.IsNullOrWhiteSpace(identity))settings.VirtualDisplay.ActivationMode=mode;else settings.GetOrCreateDeviceRunSettings(identity).VirtualDisplay.ActivationMode=mode;},false);
     _nativeBluetoothAudioBox.Enabled=mode==DexDisplayMode.Native;
-    _native120AutoSwitchBox.Enabled=_nativeBluetoothAudioBox.Enabled;
    };
    _nativeBluetoothAudioBox.CheckedChanged+=delegate {
     if(!_storeUiReady||_loadingStoreValues||_loadingWirelessDevice)return;
@@ -53,6 +52,9 @@ namespace DexManager.Forms {
    BindStoreToggle(_startWithWindowsBox,(s,v)=>s.Features.StartWithWindows=v);
    BindStoreToggle(_startMinimizedBox,(s,v)=>s.Features.StartMinimizedToTray=v);
    BindStoreToggle(_miniControlBarBox,(s,v)=>s.Features.MiniControlBarEnabled=v,"GeneralMiniBarExpander");
+   BindStoreToggle(_miniBarInsideBox,(s,v)=>s.Features.MiniControlBarInsideWindow=v);
+   BindStoreToggle(_miniBarAutoHideBox,(s,v)=>s.Features.MiniControlBarAutoHide=v);
+   BindStoreToggle(_rememberWindowPositionBox,(s,v)=>s.Features.RememberScrcpyWindowPosition=v,"GeneralRememberWindowPositionCard");
    BindStoreToggle(_autoHideBox,(s,v)=>s.Features.AutoHideEnabled=v,"GeneralAutoHideExpander");
    BindStoreToggle(_autoStartDexBox,(s,v)=>s.Features.AutoStartDexOnDeviceConnected=v,"GeneralAutoStartDexExpander");
    BindStoreToggle(_phoneToPcTransferBox,(s,v)=>s.Features.PhoneToPcTransferEnabled=v,"PathsPhoneToPcExpander");
@@ -112,8 +114,10 @@ namespace DexManager.Forms {
    if(!(sender is RadioButton) || !((RadioButton)sender).Checked)return;
    var option=GetSelectedWirelessDeviceOption();if(option==null)return;
    var previous=_settings.FindDeviceWirelessConnection(option.DeviceIdentity);bool wasWireless=previous!=null && previous.Mode==AdbConnectionMode.Wireless;
+   if(_usbConnectionBox.Checked) _wirelessAutoReconnectBox.Checked=false;
    SaveStoreConnectionDraft();StoreSettingCard group;if(_storeCards.TryGetValue("ConnectionWirelessExpander",out group))group.Expanded=_wirelessConnectionBox.Checked;
-   if(_usbConnectionBox.Checked && wasWireless){string identity=option.DeviceIdentity;await RunWirelessOperationAsync(()=>_wirelessAdbService.DisconnectForDevice(identity));}
+   _wirelessAdbService.SelectReconnectTarget(option.DeviceIdentity,_wirelessConnectionBox.Checked);
+   if(_usbConnectionBox.Checked && wasWireless && option.FindAuthorizedWirelessSerial("").Length>0){string identity=option.DeviceIdentity;await RunWirelessOperationAsync(()=>_wirelessAdbService.DisconnectForDevice(identity));}
    if(IsDisposed)return;RefreshDisplayCleanupStatusAsync();
   }
   private void UpdateStoreDependencies() {
@@ -146,12 +150,19 @@ namespace DexManager.Forms {
    }
   }
   internal string GetSettingsSelectedSerial() {return ResolveStoreTargetSerial();}
+  internal void SynchronizeMiniBarAutoHide() {
+   if(IsDisposed || _miniBarAutoHideBox==null)return;
+   bool loading=_loadingStoreValues;_loadingStoreValues=true;
+   try {_miniBarAutoHideBox.Checked=_settings.Features.MiniControlBarAutoHide;}
+   finally {_loadingStoreValues=loading;}
+  }
   private void RestoreStoreExpansion() {
    LoadDexDisplayMode();
    LoadAiProfileControls();
    SetStoreExpansion("GeneralMiniBarExpander",_miniControlBarBox.Checked);SetStoreExpansion("GeneralAutoHideExpander",_autoHideBox.Checked);SetStoreExpansion("GeneralAutoStartDexExpander",_autoStartDexBox.Checked);
    SetStoreExpansion("InputHangulExpander",_convertHangulBox.Checked);SetStoreExpansion("InputEnterExpander",_convertEnterBox.Checked);SetStoreExpansion("ConnectionWirelessExpander",_wirelessConnectionBox.Checked);SetStoreExpansion("PathsPhoneToPcExpander",_phoneToPcTransferBox.Checked);
    SetStoreExpansion("InputAiEnterCard",_autoAppEnterBox.Checked);
+   SetStoreExpansion("GeneralRememberWindowPositionCard",_rememberWindowPositionBox.Checked);
    SetStoreExpansion("CompanionStatusExpanderText",true);
    UpdateStoreDependencies();SynchronizeStoreSelectors();
   }

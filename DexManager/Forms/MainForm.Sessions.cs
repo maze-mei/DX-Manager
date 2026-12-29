@@ -23,13 +23,14 @@ namespace DexManager.Forms
             {
                 await Task.Run(delegate
                 {
+                    // The first inventory also starts ADB. A phone-free modern PC is
+                    // healthy; keep the recovery sequence for legacy systems only.
+                    if (!WindowsVersionHelper.RequiresLegacyAdb &&
+                        _settings.Features.ScrcpyWakeUpMode != ScrcpyWakeUpMode.AlwaysOnStartup)
+                        return;
                     _adbService.LogStartupDiagnostics();
                     _adbService.StartServer();
-                    if (_wirelessAdbService.IsWirelessMode)
-                    {
-                        _wirelessAdbService.TryReconnect(true);
-                        return;
-                    }
+                    if (_wirelessAdbService.IsWirelessMode) return;
                     var devices = _adbService.GetDevices();
                     _wirelessAdbService.SelectPreferredDevice(devices);
                     if (_settings.Features.ScrcpyWakeUpMode == ScrcpyWakeUpMode.AlwaysOnStartup)
@@ -82,12 +83,16 @@ namespace DexManager.Forms
             finally
             {
                 if (!_exitInProgress && !IsDisposed)
+                {
                     _deviceMonitor.Start();
+                    if (_sensorTimer != null) _sensorTimer.Start();
+                }
             }
         }
 
         private async void StartButton_Click(object sender, EventArgs e)
         {
+            if (_mirrorMode) { StartMirror(); return; }
             if (_selectedMode == 0)
                 await StartDexAsync();
             else
@@ -96,6 +101,7 @@ namespace DexManager.Forms
 
         private async void StopButton_Click(object sender, EventArgs e)
         {
+            if (_mirrorMode) { StopMirror(_selectedDeviceIdentity); return; }
             if (_selectedMode == 0)
                 await StopDexAsync();
             else
@@ -137,7 +143,7 @@ namespace DexManager.Forms
                 launchSettings = PrepareNative120Start(launchSettings);
                 if(launchSettings==null)return;
                 var scrcpySettings = launchSettings.Scrcpy;
-                if (!await ConfirmExperimentalFrameRateAsync(scrcpySettings.MaxFps)) return;
+                if (!await ConfirmDexFrameRateForDeviceAsync(scrcpySettings.MaxFps, launchSettings.VirtualDisplay.ActivationMode, appDeviceIdentity)) return;
                 if (string.IsNullOrWhiteSpace(serial))
                 {
                     throw new InvalidOperationException(
@@ -146,7 +152,7 @@ namespace DexManager.Forms
                 }
                 if (!await WaitForDeviceStartDelayAsync(serial)) return;
 
-                if (scrcpySettings.TurnScreenOff)
+                if (scrcpySettings.TurnScreenOff && CanRequestRawScreenOff(launchContext, scrcpySettings.MaxFps))
                     RememberManagedSerial(serial);
                 if (launchContext != null)
                 {
@@ -239,7 +245,8 @@ namespace DexManager.Forms
                 var launchContext = _selectedDeviceContext;
                 var service = _singleWindowService;
                 var launchDirtyState = _modeSettingsDirty;
-                if (!await ConfirmSingleWindowFrameRateAsync(settings.MaxFps, _orchestrator)) return;
+                FrameRateRules.Normalize(settings, SingleWindowUsesNativeCurtain(_orchestrator));
+                if (!await ConfirmSingleWindowFrameRateForDeviceAsync(settings.MaxFps, _orchestrator, appDeviceIdentity, slot)) return;
                 if (string.IsNullOrWhiteSpace(serial))
                 {
                     throw new InvalidOperationException(
@@ -247,7 +254,7 @@ namespace DexManager.Forms
                             "Error.Dex.NoAuthorizedDevice"));
                 }
                 if (!await WaitForDeviceStartDelayAsync(serial)) return;
-                if (settings.TurnScreenOff)
+                if (settings.TurnScreenOff && CanRequestRawScreenOff(launchContext, settings.MaxFps))
                     RememberManagedSerial(serial);
                 if (launchContext != null)
                 {
@@ -297,10 +304,8 @@ namespace DexManager.Forms
                 LocalizationService.Get("Main.SingleCleaning"));
             try
             {
-                await Task.Run(delegate
-                {
-                    _singleWindowService.Stop(slot);
-                });
+                var target = _singleWindowService;
+                await Task.Run(delegate { target.Stop(slot); });
             }
             catch (Exception ex)
             {

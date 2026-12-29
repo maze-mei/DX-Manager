@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using DexManager.Models;
 using DexManager.Utils;
 
@@ -51,6 +52,8 @@ namespace DexManager.Services
             _processRunner.BeginShutdown();
             TerminateSelectedAdbProcesses();
         }
+
+        internal bool StartSensorProcess(Process process) { return _processRunner.StartStreamProcess(process); }
 
         public void BlockNewProcessesForWindowsShutdown()
         {
@@ -176,6 +179,7 @@ namespace DexManager.Services
         }
 
         public ProcessResult ForwardNativeForSerial(string serial) { return RunForSerial(serial,"forward tcp:0 tcp:37125",false,8000); }
+        internal ProcessResult ForwardPhoneDisplayForSerial(string serial) { return RunForSerial(serial,"forward tcp:0 tcp:37126",false,8000); }
         public ProcessResult RemoveNativeForwardForSerial(string serial,int port) {
             if(port<1||port>65535)throw new ArgumentException("Invalid native forward port.");
             return RunForSerial(serial,"forward --remove tcp:"+port,false,2000);
@@ -453,7 +457,7 @@ namespace DexManager.Services
             return Connect(endpoint, writeLog, _defaultTimeoutMs);
         }
 
-        public ProcessResult Connect(string endpoint, bool writeLog, int timeoutMs)
+        public ProcessResult Connect(string endpoint, bool writeLog, int timeoutMs, CancellationToken token = default(CancellationToken))
         {
             if (string.IsNullOrWhiteSpace(endpoint))
                 throw new ArgumentException(
@@ -461,7 +465,7 @@ namespace DexManager.Services
                         "Error.Adb.WirelessEndpointEmpty"),
                     "endpoint");
             return Run("connect " + Quote(endpoint.Trim()), writeLog,
-                Math.Min(_defaultTimeoutMs, Math.Max(1000, timeoutMs)));
+                Math.Min(_defaultTimeoutMs, Math.Max(1000, timeoutMs)), token);
         }
 
         public ProcessResult Disconnect(string endpoint)
@@ -476,7 +480,7 @@ namespace DexManager.Services
 
         public ProcessResult Pair(
             string endpoint,
-            string pairingCode)
+            string pairingCode, CancellationToken token = default(CancellationToken))
         {
             if (string.IsNullOrWhiteSpace(endpoint))
                 throw new ArgumentException(
@@ -495,7 +499,7 @@ namespace DexManager.Services
             var result = Run(
                 "pair " + Quote(endpoint.Trim()) + " " +
                 Quote(pairingCode.Trim()),
-                false);
+                false, _defaultTimeoutMs, token);
             LogCommandResult(
                 LocalizationService.Get("Log.Adb.PairResult"),
                 SanitizePairResult(result));
@@ -634,7 +638,7 @@ namespace DexManager.Services
         private ProcessResult Run(
             string arguments,
             bool writeLog,
-            int timeoutMs)
+            int timeoutMs, CancellationToken token = default(CancellationToken))
         {
             var outputEncoding = string.Equals(
                 (arguments ?? string.Empty).Trim(),
@@ -648,7 +652,7 @@ namespace DexManager.Services
                 Path.GetDirectoryName(_adbPath),
                 Math.Max(timeoutMs, 1000),
                 writeLog,
-                outputEncoding);
+                outputEncoding, token);
         }
 
         private ProcessResult RunForSerial(

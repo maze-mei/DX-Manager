@@ -28,8 +28,8 @@ namespace DexManager.Forms
             var command = preset == null || preset.Width == 0;
             var custom = command || !AppSettings.IsPresetResolution(preset.Width,preset.Height);
             LayoutResolutionControls(custom);
-            _widthBox.Enabled = custom;
-            _heightBox.Enabled = custom;
+            _widthBox.Enabled = custom && !_mirrorMode;
+            _heightBox.Enabled = custom && !_mirrorMode;
             _widthBox.Visible = false;
             _heightBox.Visible = false;
             _widthLabel.Visible = false;
@@ -118,22 +118,23 @@ namespace DexManager.Forms
             var runSettings = GetSelectedDeviceRunSettings();
             if (_selectedMode == 0)
             {
+                var options = _mirrorMode ? runSettings.MirrorOptions() : runSettings.Scrcpy;
                 width = runSettings.VirtualDisplay.Width;
                 height = runSettings.VirtualDisplay.Height;
                 dpi = runSettings.VirtualDisplay.Dpi;
-                bitRate = runSettings.Scrcpy.BitRate;
-                maxFps = runSettings.Scrcpy.MaxFps;
-                turnScreenOff = runSettings.Scrcpy.TurnScreenOff;
-                previousScreenOff = runSettings.Scrcpy.TurnScreenOffBeforeHighFps;
-                stayAwake = runSettings.Scrcpy.StayAwake;
-                useHidKeyboard = runSettings.Scrcpy.UseHidKeyboard;
-                useHidMouse = runSettings.Scrcpy.UseHidMouse;
-                forceStopStartApp = runSettings.Scrcpy.ForceStopStartApp;
+                bitRate = options.BitRate;
+                maxFps = _mirrorMode ? 60 : options.MaxFps;
+                turnScreenOff = options.TurnScreenOff;
+                previousScreenOff = options.TurnScreenOffBeforeHighFps;
+                stayAwake = options.StayAwake;
+                useHidKeyboard = options.UseHidKeyboard;
+                useHidMouse = options.UseHidMouse;
+                forceStopStartApp = options.ForceStopStartApp;
                 flexDisplay = false;
-                startAppPackage = runSettings.Scrcpy.StartAppPackage;
-                startAppName = runSettings.Scrcpy.StartAppName;
+                startAppPackage = options.StartAppPackage;
+                startAppName = options.StartAppName;
                 additionalArguments =
-                    runSettings.Scrcpy.AdditionalArguments;
+                    options.AdditionalArguments;
             }
             else
             {
@@ -153,6 +154,12 @@ namespace DexManager.Forms
                 startAppPackage = slot.StartAppPackage;
                 startAppName = slot.StartAppName;
                 additionalArguments = slot.AdditionalArguments;
+                if (string.IsNullOrWhiteSpace(startAppPackage))
+                {
+                    turnScreenOff = stayAwake = useHidKeyboard = useHidMouse = flexDisplay = true;
+                    previousScreenOff = null;
+                    forceStopStartApp = false;
+                }
             }
 
             _widthBox.Value = Clamp(width, _widthBox);
@@ -165,8 +172,9 @@ namespace DexManager.Forms
             _maxFpsBox.SelectedItem = maxFps == 120 ? _maxFpsBox.Items[2] : (object)(maxFps == 30 ? 30 : 60);
             _displayedMaxFps = maxFps;
             _turnScreenOffBeforeHighFps = previousScreenOff;
-            _turnScreenOffBox.Enabled = !FrameRateRules.RequiresScreenOn(maxFps);
+            _turnScreenOffBox.Enabled = true;
             _turnScreenOffBox.Checked = turnScreenOff;
+            ApplyFrameRateScreenOffPolicy();
             _stayAwakeBox.Checked = stayAwake;
             _useHidKeyboardBox.Checked = useHidKeyboard;
             _useHidMouseBox.Checked = useHidMouse;
@@ -180,7 +188,8 @@ namespace DexManager.Forms
                 height);
             ApplyResolutionSelection();
             _loadingRunSettings = false;
-            if (!_appProfileApplying && _selectedMode > 0)
+            // Initial binding restores the saved app. Re-entering this slot keeps temporary edits.
+            if (!_appProfileApplying && ChangedSlotApp())
                 ApplySelectedAppProfileIfAvailable();
             UpdateApplySettingsLink();
             UpdateAppProfileControls();
@@ -261,11 +270,12 @@ namespace DexManager.Forms
                     return;
                 }
                 var launchOrchestrator = _orchestrator;
+                var targetDirty = _modeSettingsDirty;
                 var launchSettings = CaptureSelectedRunSettings();
                 launchSettings = PrepareNative120Start(launchSettings);
                 if(launchSettings==null)return;
                 var serial = launchOrchestrator.CurrentSession == null ? GetSelectedDeviceSerial() : launchOrchestrator.CurrentSession.Serial;
-                if (launchOrchestrator.IsRunning && !await ConfirmExperimentalFrameRateAsync(launchSettings.Scrcpy.MaxFps)) return;
+                if (launchOrchestrator.IsRunning && !await ConfirmDexFrameRateForDeviceAsync(launchSettings.Scrcpy.MaxFps, launchSettings.VirtualDisplay.ActivationMode, launchSettings.DeviceIdentity)) return;
                 if (string.IsNullOrWhiteSpace(serial) ||
                     !_adbService.IsAuthorizedDeviceConnected(serial))
                 {
@@ -277,7 +287,7 @@ namespace DexManager.Forms
                         LocalizationService.Get("App.Name"),
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Information);
-                    _modeSettingsDirty[0] = false;
+                    targetDirty[0] = false;
                     return;
                 }
 
@@ -312,7 +322,7 @@ namespace DexManager.Forms
                 }
 
                 UpdateRunningState();
-                _modeSettingsDirty[0] = false;
+                targetDirty[0] = false;
                 DesktopDialogs.Show(
                     this,
                     LocalizationService.Get("Main.ApplySucceeded"),
@@ -351,6 +361,7 @@ namespace DexManager.Forms
 
         private async Task ApplySingleWindowSettingsAsync(int slot)
         {
+            var targetDirty = _modeSettingsDirty;
             var serial = GetSelectedDeviceSerial();
             if (string.IsNullOrWhiteSpace(serial) ||
                 !_adbService.IsAuthorizedDeviceConnected(serial))
@@ -364,7 +375,7 @@ namespace DexManager.Forms
                     LocalizationService.Get("App.Name"),
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
-                _modeSettingsDirty[slot] = false;
+                targetDirty[slot] = false;
                 return;
             }
 
@@ -378,7 +389,7 @@ namespace DexManager.Forms
                     LocalizationService.Get("App.Name"),
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
-                _modeSettingsDirty[slot] = false;
+                targetDirty[slot] = false;
                 return;
             }
 
@@ -393,7 +404,8 @@ namespace DexManager.Forms
                 LocalizationService.Get("Main.SingleRestartDetail"));
             var settings = AppSettings.CloneSingleWindowSlot(GetSingleWindowSettings(slot));
             var launchService = _singleWindowService;
-            if (!await ConfirmSingleWindowFrameRateAsync(settings.MaxFps, _orchestrator)) return;
+            FrameRateRules.Normalize(settings, SingleWindowUsesNativeCurtain(_orchestrator));
+            if (!await ConfirmSingleWindowFrameRateForDeviceAsync(settings.MaxFps, _orchestrator, _selectedDeviceIdentity, slot)) return;
             BeginPhoneScreenWakeSuppression();
             try
             {
@@ -407,7 +419,7 @@ namespace DexManager.Forms
                 EndPhoneScreenWakeSuppression();
             }
             UpdateRunningState();
-            _modeSettingsDirty[slot] = false;
+            targetDirty[slot] = false;
             DesktopDialogs.Show(
                 this,
                 LocalizationService.Format(
@@ -457,8 +469,7 @@ namespace DexManager.Forms
                 var selectedName = GetSelectedAppName(selectedPackage);
 
                 RefreshAppItems(selectedPackage, selectedName);
-                if (!ApplySelectedAppProfileIfAvailable())
-                    SaveSelectedAppIdentity();
+                SaveSelectedAppIdentity();
                 _logService.Info(LocalizationService.Get(
                     "Log.Main.AppListDisplayed"));
                 ShowAppsLoadedNotice(count, null);
@@ -514,12 +525,12 @@ namespace DexManager.Forms
 
         private void ApplyRunSettings(bool showMessage)
         {
-            var rememberCustomResolution = IsCustomResolutionSelected();
+            var rememberCustomResolution = !_mirrorMode && IsCustomResolutionSelected();
             var customWidth = (int)_widthBox.Value;
             var customHeight = (int)_heightBox.Value;
             var bitRate = ((int)_bitRateBox.Value).ToString() + "M";
             ScrcpyService.ValidateAdditionalArguments(
-                _additionalArgumentsBox.Text);
+                _additionalArgumentsBox.Text, _selectedMode > 0);
             _settingsService.UpdateAndSave(_settings, delegate(
                 AppSettings candidate)
             {
@@ -534,34 +545,38 @@ namespace DexManager.Forms
                     _selectedDeviceIdentity);
                 if (_selectedMode == 0)
                 {
-                    runSettings.VirtualDisplay.Width = (int)_widthBox.Value;
-                    runSettings.VirtualDisplay.Height = (int)_heightBox.Value;
-                    if (IsCustomResolutionSelected())
+                    var options = _mirrorMode ? runSettings.MirrorOptions() : runSettings.Scrcpy;
+                    if (!_mirrorMode)
                     {
-                        runSettings.VirtualDisplay.CustomWidth =
-                            (int)_widthBox.Value;
-                        runSettings.VirtualDisplay.CustomHeight =
-                            (int)_heightBox.Value;
+                        runSettings.VirtualDisplay.Width = (int)_widthBox.Value;
+                        runSettings.VirtualDisplay.Height = (int)_heightBox.Value;
+                        if (IsCustomResolutionSelected())
+                        {
+                            runSettings.VirtualDisplay.CustomWidth =
+                                (int)_widthBox.Value;
+                            runSettings.VirtualDisplay.CustomHeight =
+                                (int)_heightBox.Value;
+                        }
+                        runSettings.VirtualDisplay.Dpi = (int)_dpiBox.Value;
+                        runSettings.VirtualDisplay.ReuseExistingDisplay = true;
                     }
-                    runSettings.VirtualDisplay.Dpi = (int)_dpiBox.Value;
-                    runSettings.VirtualDisplay.ReuseExistingDisplay = true;
-                    runSettings.Scrcpy.BitRate = bitRate;
-                    runSettings.Scrcpy.MaxFps = GetSelectedMaxFps();
-                    runSettings.Scrcpy.TurnScreenOff =
+                    options.BitRate = bitRate;
+                    options.MaxFps = GetSelectedMaxFps();
+                    options.TurnScreenOff =
                         _turnScreenOffBox.Checked;
-                    runSettings.Scrcpy.TurnScreenOffBeforeHighFps = _turnScreenOffBeforeHighFps;
-                    runSettings.Scrcpy.StayAwake = _stayAwakeBox.Checked;
-                    runSettings.Scrcpy.UseHidKeyboard =
+                    options.TurnScreenOffBeforeHighFps = _turnScreenOffBeforeHighFps;
+                    options.StayAwake = _stayAwakeBox.Checked;
+                    options.UseHidKeyboard =
                         _useHidKeyboardBox.Checked;
-                    runSettings.Scrcpy.UseHidMouse =
+                    options.UseHidMouse =
                         _useHidMouseBox.Checked;
-                    runSettings.Scrcpy.ForceStopStartApp =
+                    options.ForceStopStartApp =
                         _forceStopAppBox.Checked;
                     var selectedPackage = GetSelectedAppPackage();
                     var selectedName = GetSelectedAppName(selectedPackage);
-                    runSettings.Scrcpy.StartAppPackage = selectedPackage;
-                    runSettings.Scrcpy.StartAppName = selectedName;
-                    runSettings.Scrcpy.AdditionalArguments =
+                    options.StartAppPackage = selectedPackage;
+                    options.StartAppName = selectedName;
+                    options.AdditionalArguments =
                         _additionalArgumentsBox.Text.Trim();
                 }
                 else
@@ -594,6 +609,7 @@ namespace DexManager.Forms
                         _additionalArgumentsBox.Text.Trim();
                 }
             });
+            if (_mirrorMode) { _mirrorDirty = false; return; }
             if (rememberCustomResolution)
                 RefreshRecentResolutionOptions();
             _logService.Info(
@@ -684,7 +700,7 @@ namespace DexManager.Forms
 
             if (_selectedMode == 0)
             {
-                var scrcpy = GetSelectedDeviceRunSettings().Scrcpy;
+                var scrcpy = _mirrorMode ? GetSelectedDeviceRunSettings().MirrorOptions() : GetSelectedDeviceRunSettings().Scrcpy;
                 return string.Equals(
                     scrcpy.StartAppPackage,
                     packageName,

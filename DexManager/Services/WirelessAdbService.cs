@@ -16,6 +16,7 @@ namespace DexManager.Services
         private readonly LogService _logService;
         private readonly object _reconnectSync = new object();
         private readonly object _stateSync = new object();
+        private readonly HashSet<string> _wirelessTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private DateTime _nextReconnectAttemptUtc = DateTime.MinValue;
         private long _transitionGeneration;
         private string _selectedSerial = string.Empty;
@@ -46,9 +47,7 @@ namespace DexManager.Services
                     _settings.DeviceWirelessConnectionProfiles;
                 if (profiles != null && profiles.Count > 0)
                 {
-                    return profiles.Any(profile =>
-                        profile != null &&
-                        profile.Mode == AdbConnectionMode.Wireless);
+                    return GetReconnectSnapshots().Count != 0;
                 }
                 var connection = _settings.Connection;
                 return connection != null && connection.Mode ==
@@ -121,39 +120,37 @@ namespace DexManager.Services
             IList<AdbDeviceInfo> devices,
             string targetWhenUnavailable)
         {
-            lock (_reconnectSync)
+            // Discovery must not queue behind a slow Wi-Fi connect. Recheck the transition generation before publishing.
+            ConnectionSnapshot connection;
+            string currentSerial;
+            long generation;
+            lock (_stateSync)
             {
-                ConnectionSnapshot connection;
-                string currentSerial;
-                long generation;
-                lock (_stateSync)
-                {
-                    connection = GetConnectionSnapshot();
-                    currentSerial = _selectedSerial;
-                    generation = _transitionGeneration;
-                }
-                var preferred = FindPreferredDeviceCore(
-                    devices,
-                    currentSerial,
-                    connection);
-                var unavailableTarget = string.IsNullOrWhiteSpace(
-                    targetWhenUnavailable)
-                    ? string.Empty
-                    : targetWhenUnavailable.Trim();
-                var target = preferred == null
-                    ? (unavailableTarget.Length > 0
-                        ? unavailableTarget
-                        : connection.Mode == AdbConnectionMode.Wireless
-                        ? connection.Endpoint
-                        : string.Empty)
-                    : preferred.Serial;
-                lock (_stateSync)
-                {
-                    if (generation != _transitionGeneration)
-                        return new WirelessDeviceSelection(null, generation);
-                    SetSelectedSerial(target);
-                    return new WirelessDeviceSelection(preferred, generation);
-                }
+                connection = GetConnectionSnapshot();
+                currentSerial = _selectedSerial;
+                generation = _transitionGeneration;
+            }
+            var preferred = FindPreferredDeviceCore(
+                devices,
+                currentSerial,
+                connection);
+            var unavailableTarget = string.IsNullOrWhiteSpace(
+                targetWhenUnavailable)
+                ? string.Empty
+                : targetWhenUnavailable.Trim();
+            var target = preferred == null
+                ? (unavailableTarget.Length > 0
+                    ? unavailableTarget
+                    : connection.Mode == AdbConnectionMode.Wireless
+                    ? connection.Endpoint
+                    : string.Empty)
+                : preferred.Serial;
+            lock (_stateSync)
+            {
+                if (generation != _transitionGeneration)
+                    return new WirelessDeviceSelection(null, generation);
+                SetSelectedSerial(target);
+                return new WirelessDeviceSelection(preferred, generation);
             }
         }
 
@@ -196,6 +193,12 @@ namespace DexManager.Services
                     generation = _transitionGeneration;
                 }
                 var connections = GetReconnectSnapshots();
+                if (physicalDevices != null)
+                    connections = connections.Where(c =>
+                    {
+                        var phone = physicalDevices.FindByIdentity(c.DeviceIdentity);
+                        return phone == null || phone.SelectAuthorizedTransport(DeviceTransportKind.Usb, null) == null;
+                    }).ToList();
                 if (connections.Count == 0) return false;
                 var duration = Stopwatch.StartNew();
                 var connected = false;
@@ -211,10 +214,30 @@ namespace DexManager.Services
                         if (generation == _transitionGeneration)
                             _nextReconnectAttemptUtc = DateTime.UtcNow.AddSeconds(5);
                     }
-                    if (!connected)
-                        _logService.Warning("Wireless auto reconnect: no connected device; duration=" +
+                    if (!connected && connections.Any(IsReconnectCurrent))
+                        _logService.Diagnostic("Connection", "Wireless auto reconnect: no connected device; duration=" +
                             duration.ElapsedMilliseconds + "ms; retry cooldown=5s.");
                 }
+            }
+        }
+
+        internal Func<string, bool> ReconnectProbe { get; set; } = ReachableForReconnect;
+        private static bool ReachableForReconnect(string endpoint)
+        {
+            string host;
+            int port;
+            if (!TrySplitEndpoint(endpoint, out host, out port)) return false;
+            using (var probe = new System.Net.Sockets.TcpClient(host.Contains(":")
+                ? System.Net.Sockets.AddressFamily.InterNetworkV6 : System.Net.Sockets.AddressFamily.InterNetwork))
+            {
+                try
+                {
+                    var connect = probe.ConnectAsync(host, port);
+                    connect.ContinueWith(task => { var ignored = task.Exception; },
+                        System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted);
+                    return connect.Wait(400) && probe.Connected;
+                }
+                catch (Exception) { return false; }
             }
         }
 
@@ -229,6 +252,12 @@ namespace DexManager.Services
                 {
                     var endpoint = connection.Endpoint;
                     if (string.IsNullOrWhiteSpace(endpoint)) continue;
+                    if (!IsReconnectCurrent(connection) || _adbService.IsProcessShutdownRequested) continue;
+                    var known = physicalDevices == null ? null : physicalDevices.FindByIdentity(connection.DeviceIdentity);
+                    if (known != null && known.SelectAuthorizedTransport(DeviceTransportKind.Usb, null) != null)
+                        continue;
+                    _logService.Diagnostic("Connection", "Automatic Wi-Fi candidate: identity=" +
+                        connection.DeviceIdentity + ", endpoint=" + endpoint);
 
                     if (IsStableDeviceIdentity(connection.DeviceIdentity))
                     {
@@ -269,13 +298,15 @@ namespace DexManager.Services
                                 endpoint));
                         }
                     }
-                    else
+                    else if (IsReconnectCurrent(connection) && ReconnectProbe(endpoint))
                     {
                         if (writeLog)
                             _logService.Info(LocalizationService.Format(
                                 "Log.Wireless.ReconnectAttempt",
                                 endpoint));
+                        if (!IsReconnectCurrent(connection)) continue;
                         var result = _adbService.Connect(endpoint, writeLog, 4000);
+                        if (!IsReconnectCurrent(connection)) continue;
                         var connectedSerial = result.IsSuccess ? WaitForEndpoint(endpoint, 3000) : string.Empty;
                         if (!string.IsNullOrWhiteSpace(connectedSerial))
                         {
@@ -303,6 +334,7 @@ namespace DexManager.Services
                     if (!IsStableDeviceIdentity(connection.DeviceIdentity))
                         continue;
 
+                    if (!IsReconnectCurrent(connection)) continue;
                     if (!mdnsLookupAttempted)
                     {
                         mdnsLookupAttempted = true;
@@ -336,6 +368,9 @@ namespace DexManager.Services
                     var alreadyConnected = FindAuthorizedDevice(
                         devices,
                         discoveredEndpoint) != null;
+                    if (!IsReconnectCurrent(connection)) continue;
+                    if (!alreadyConnected && !ReconnectProbe(discoveredEndpoint)) continue;
+                    if (!IsReconnectCurrent(connection) || _adbService.IsProcessShutdownRequested) continue;
                     var connectResult = _adbService.Connect(
                         discoveredEndpoint,
                         writeLog, 4000);
@@ -468,7 +503,7 @@ namespace DexManager.Services
         private string WaitForMdnsConnection(
             string endpoint,
             AdbMdnsServiceRecord service,
-            int timeoutMs)
+            int timeoutMs, CancellationToken token = default(CancellationToken))
         {
             var mdnsSerial = WirelessMdnsResolver.BuildMdnsSerial(service);
             var started = Environment.TickCount;
@@ -478,7 +513,7 @@ namespace DexManager.Services
                 var device = FindAuthorizedDevice(devices, endpoint) ??
                     FindAuthorizedDevice(devices, mdnsSerial);
                 if (device != null) return device.Serial;
-                Thread.Sleep(150);
+                if (token.WaitHandle.WaitOne(150)) token.ThrowIfCancellationRequested();
             }
             while (unchecked(Environment.TickCount - started) < timeoutMs);
             return string.Empty;
@@ -604,9 +639,12 @@ namespace DexManager.Services
             _settingsService.UpdateAndSave(_settings, delegate(
                 AppSettings settings)
             {
-                if (expectedProfile != null && !WirelessMdnsResolver.CanRefreshProfile(
-                    settings.FindDeviceWirelessConnection(identity),
-                    expectedProfile.Host, expectedProfile.Port)) return;
+                if (expectedProfile != null)
+                {
+                    var current = settings.FindDeviceWirelessConnection(identity);
+                    if (current == null || !current.AutoReconnect ||
+                        !WirelessMdnsResolver.CanRefreshProfile(current, expectedProfile.Host, expectedProfile.Port)) return;
+                }
                 var profile = settings.GetOrCreateDeviceWirelessConnection(
                     identity,
                     false);
@@ -904,6 +942,66 @@ namespace DexManager.Services
             }
         }
 
+        public WirelessConnectionResult ResetWireless(string deviceIdentity, IList<string> liveWireless)
+        {
+            var identity = NormalizeDeviceIdentity(deviceIdentity);
+            if (!IsStableDeviceIdentity(identity)) throw new ArgumentException("Select a saved phone.");
+            lock (_reconnectSync)
+            {
+                var active = IsCurrentWirelessProfile(identity);
+                _settingsService.UpdateAndSave(_settings, delegate(AppSettings settings)
+                {
+                    var profile = settings.GetOrCreateDeviceWirelessConnection(identity, false);
+                    var legacy = settings.Connection;
+                    if (legacy != null && !string.IsNullOrWhiteSpace(profile.WirelessHost) &&
+                        legacy.WirelessPort == profile.WirelessPort &&
+                        string.Equals(legacy.WirelessHost, profile.WirelessHost, StringComparison.OrdinalIgnoreCase) &&
+                        !settings.DeviceWirelessConnectionProfiles.Any(other => other != profile &&
+                            other.WirelessPort == profile.WirelessPort &&
+                            string.Equals(other.WirelessHost, profile.WirelessHost, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        legacy.Mode = AdbConnectionMode.Usb;
+                        legacy.WirelessHost = string.Empty;
+                        legacy.WirelessPort = 5555;
+                        legacy.AutoReconnect = false;
+                    }
+                    profile.Mode = AdbConnectionMode.Usb;
+                    profile.WirelessHost = string.Empty;
+                    profile.WirelessPort = 5555;
+                    profile.AutoReconnect = false;
+                });
+                lock (_stateSync)
+                {
+                    _wirelessTargets.Remove(identity);
+                    if (string.Equals(identity, _verifiedMdnsIdentity, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _verifiedMdnsSerial = string.Empty;
+                        _verifiedMdnsIdentity = string.Empty;
+                    }
+                    if (AdbService.IsWirelessSerial(_selectedSerial) && (active || liveWireless.Contains(_selectedSerial)))
+                        _selectedSerial = string.Empty;
+                    AdvanceTransitionGeneration();
+                }
+
+                // Only touch authorized transports from this phone. A saved IP may have changed owners.
+                var clean = true;
+                foreach (var serial in liveWireless.Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    if (!AdbService.IsWirelessSerial(serial)) continue;
+                    try
+                    {
+                        if (!VerifyDeviceIdentity(identity, serial)) { clean = false; continue; }
+                        var result = _adbService.Disconnect(serial);
+                        if (!result.IsSuccess && !IsAlreadyDisconnected(result)) clean = false;
+                    }
+                    catch (Exception ex) { clean = false; _logService.Diagnostic("WirelessReset", ex.GetType().Name); }
+                }
+                var message = StoreUiText.Get(clean ? "WirelessResetDone" : "WirelessResetPartial");
+                _logService.Info(message);
+                return WirelessConnectionResult.Succeeded(string.Empty, message);
+            }
+        }
+
         public WirelessConnectionResult DisconnectForDevice(
             string deviceIdentity)
         {
@@ -924,6 +1022,7 @@ namespace DexManager.Services
                             identity,
                             false);
                     saved.Mode = AdbConnectionMode.Usb;
+                    saved.AutoReconnect = false;
                 });
                 foreach (var endpoint in endpoints)
                 {
@@ -1084,11 +1183,50 @@ namespace DexManager.Services
             }
         }
 
+        internal WirelessConnectionResult Tls(string identity,string serial,bool reconnect)
+        {
+            lock (_reconnectSync)
+            {
+                var fail=WirelessConnectionResult.Failed(StoreUiText.Get("SensorTlsHelp","Enable wireless debugging and pair first."));
+                if(string.IsNullOrWhiteSpace(serial) || !DeviceIdentityMatches(identity,_adbService.GetDeviceIdentity(serial)))return fail;
+                var ip=DetectWifiAddress(serial);
+                if(string.IsNullOrWhiteSpace(ip))return fail;
+                var ports=_adbService.GetMdnsServices(false,3000).Where(x=>x.Host==ip && x.ServiceType.TrimEnd('.')=="_adb-tls-connect._tcp").Select(x=>x.Port).Distinct().ToArray();
+                int port;
+                if(!int.TryParse(_adbService.ShellForSerial(serial,"getprop service.adb.tls.port",false,3000).StandardOutput.Trim(),out port) || port<=0 || port>65535){
+                    if(ports.Length!=1)return fail;
+                    port=ports[0];
+                }
+                if(ports.Length>0 && !ports.Contains(port))return fail;
+                return ConnectForDeviceCore(identity,ip,port,reconnect,false);
+            }
+        }
+
+        internal WirelessConnectionResult PairQr(string name,string secret,bool reconnect,CancellationToken token,Action found)
+        {
+            while(true) {
+                token.ThrowIfCancellationRequested();
+                var rows=_adbService.GetMdnsServices(false,3000).Where(x=>x.ServiceType.TrimEnd('.')=="_adb-tls-pairing._tcp"
+                    && x.InstanceName.TrimEnd('.').Equals(name,StringComparison.OrdinalIgnoreCase)).GroupBy(x=>new{x.Host,x.Port}).Select(g=>g.First()).ToArray();
+                var ipv4=rows.Where(x=>!x.Host.Contains(":")).ToArray();
+                if(ipv4.Length==1)rows=ipv4;
+                if(rows.Length==1) {
+                    lock(_reconnectSync) {
+                        token.ThrowIfCancellationRequested();
+                        found();
+                        AdvanceTransitionGeneration();
+                        return PairCore("",rows[0].Host,rows[0].Port,secret,reconnect,true,token);
+                    }
+                }
+                token.WaitHandle.WaitOne(750);
+            }
+        }
+
         private WirelessConnectionResult PairCore(
             string deviceIdentity, string host, int port, string pairingCode,
-            bool autoReconnect)
+            bool autoReconnect, bool qr = false, CancellationToken token = default(CancellationToken))
         {
-            if (!Regex.IsMatch(
+            if (!qr && !Regex.IsMatch(
                 pairingCode ?? string.Empty,
                 @"^\d{6}$"))
             {
@@ -1099,7 +1237,9 @@ namespace DexManager.Services
             var endpoint = BuildEndpoint(
                 NormalizeHost(host),
                 port);
-            var result = _adbService.Pair(endpoint, pairingCode);
+            token.ThrowIfCancellationRequested();
+            var result = _adbService.Pair(endpoint, pairingCode, token);
+            token.ThrowIfCancellationRequested();
             if (!result.IsSuccess ||
                 !ContainsIgnoreCase(
                     (result.StandardOutput ?? string.Empty) +
@@ -1113,10 +1253,11 @@ namespace DexManager.Services
                         GetResultMessage(result)));
             }
 
+            var guid=Regex.Match(result.StandardOutput+" "+result.StandardError,@"\[guid=([^\]\s]+)\]").Groups[1].Value;
             var paired = TryRegisterPairedMdnsDevice(
                 deviceIdentity,
                 NormalizeHost(host),
-                autoReconnect);
+                autoReconnect,guid,token);
             if (paired != null) return paired;
 
             _logService.Info(LocalizationService.Format(
@@ -1133,7 +1274,7 @@ namespace DexManager.Services
         private WirelessConnectionResult TryRegisterPairedMdnsDevice(
             string expectedIdentity,
             string pairingHost,
-            bool autoReconnect)
+            bool autoReconnect,string guid,CancellationToken token)
         {
             var normalizedExpectedIdentity =
                 IsStableDeviceIdentity(expectedIdentity)
@@ -1142,7 +1283,9 @@ namespace DexManager.Services
             var started = Environment.TickCount;
             do
             {
+                token.ThrowIfCancellationRequested();
                 var services = _adbService.GetMdnsServices(false, 1000);
+                if(guid.Length!=0)services=services.Where(x=>x.InstanceName.TrimEnd('.').Equals(guid,StringComparison.OrdinalIgnoreCase)).ToList();
                 var service = WirelessMdnsResolver
                     .ResolveEndpointForPairingHost(pairingHost, services);
                 var endpoint = WirelessMdnsResolver.BuildEndpoint(service);
@@ -1160,11 +1303,13 @@ namespace DexManager.Services
                     var wasConnected = connected != null;
                     if (connected == null)
                     {
-                        _adbService.Connect(endpoint, false);
+                        token.ThrowIfCancellationRequested();
+                        _adbService.Connect(endpoint, false, 4000, token);
+                        token.ThrowIfCancellationRequested();
                         var connectedSerial = WaitForMdnsConnection(
                             endpoint,
                             service,
-                            1200);
+                            1200, token);
                         if (!string.IsNullOrWhiteSpace(connectedSerial))
                         {
                             connected = new AdbDeviceInfo
@@ -1187,6 +1332,7 @@ namespace DexManager.Services
                                 actualIdentity,
                                 StringComparison.OrdinalIgnoreCase)))
                         {
+                            token.ThrowIfCancellationRequested();
                             SaveDiscoveredWirelessEndpoint(
                                 actualIdentity,
                                 service.Host,
@@ -1227,7 +1373,7 @@ namespace DexManager.Services
                         }
                     }
                 }
-                Thread.Sleep(200);
+                if (token.WaitHandle.WaitOne(200)) token.ThrowIfCancellationRequested();
             }
             while (unchecked(Environment.TickCount - started) < 4000);
 
@@ -1487,6 +1633,72 @@ namespace DexManager.Services
                 : string.Empty;
         }
 
+        private bool IsReconnectCurrent(ConnectionSnapshot candidate)
+        {
+            return GetReconnectSnapshots().Any(p =>
+                string.Equals(p.DeviceIdentity, candidate.DeviceIdentity, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(p.Endpoint, candidate.Endpoint, StringComparison.OrdinalIgnoreCase));
+        }
+
+        internal void SelectReconnectTarget(string identity, bool wireless)
+        {
+            if (!IsStableDeviceIdentity(identity)) return;
+            lock (_stateSync)
+            {
+                if (wireless) _wirelessTargets.Add(identity);
+                else _wirelessTargets.Remove(identity);
+                AdvanceTransitionGeneration();
+            }
+        }
+
+        internal bool HasWirelessProfile
+        {
+            get
+            {
+                lock (_stateSync)
+                {
+                    var profiles = _settings.DeviceWirelessConnectionProfiles;
+                    if (profiles != null && profiles.Count > 0)
+                        return profiles.Any(p => p != null && p.Mode == AdbConnectionMode.Wireless);
+                    return _settings.Connection != null && _settings.Connection.Mode == AdbConnectionMode.Wireless;
+                }
+            }
+        }
+
+        internal bool AcceptWirelessTransport(string identity, string serial)
+        {
+            if (!AdbService.IsWirelessSerial(serial)) return true;
+            lock (_stateSync)
+            {
+                var profile = _settings.FindDeviceWirelessConnection(identity);
+                if (profile == null)
+                {
+                    var legacy = GetConnectionSnapshot();
+                    if (IsStableDeviceIdentity(legacy.DeviceIdentity) &&
+                        !string.Equals(identity, legacy.DeviceIdentity, StringComparison.OrdinalIgnoreCase)) return false;
+                    return (_settings.DeviceWirelessConnectionProfiles == null || _settings.DeviceWirelessConnectionProfiles.Count == 0) &&
+                        legacy.Mode == AdbConnectionMode.Wireless &&
+                        (string.Equals(serial, legacy.Endpoint, StringComparison.OrdinalIgnoreCase) ||
+                        IsStableDeviceIdentity(identity) && string.Equals(identity, legacy.DeviceIdentity, StringComparison.OrdinalIgnoreCase));
+                }
+                if (profile.Mode != AdbConnectionMode.Wireless) return false;
+                _wirelessTargets.Add(identity);
+                return true;
+            }
+        }
+
+        internal bool HasMissingReconnectTarget(DeviceRegistrySnapshot devices)
+        {
+            if (devices == null) return false;
+            foreach (var profile in GetReconnectSnapshots())
+            {
+                if (!IsStableDeviceIdentity(profile.DeviceIdentity)) continue;
+                var phone = devices.FindByIdentity(profile.DeviceIdentity);
+                if (phone == null || !phone.IsConnected) return true;
+            }
+            return false;
+        }
+
         private IList<ConnectionSnapshot> GetReconnectSnapshots()
         {
             lock (_stateSync)
@@ -1501,9 +1713,20 @@ namespace DexManager.Services
             }
             else
             {
+                // A saved address for a retired phone is not a request to keep polling it.
+                // With multiple profiles resume the last used phone and Wi-Fi targets
+                // explicitly selected or observed during this run.
+                var multiple = profiles.Count > 1;
+                var recent = !multiple || _settings.DeviceRunSettingsProfiles == null ? null :
+                    _settings.DeviceRunSettingsProfiles.Where(p => p != null && p.LastSuccess != null &&
+                        !string.IsNullOrWhiteSpace(p.LastSuccess.SavedAtUtc))
+                    .OrderByDescending(p => p.LastSuccess.SavedAtUtc, StringComparer.Ordinal).FirstOrDefault();
                 foreach (var profile in profiles)
                 {
                     if (profile == null) continue;
+                    if (multiple && !_wirelessTargets.Contains(profile.DeviceIdentity) &&
+                        (recent == null || !string.Equals(recent.DeviceIdentity, profile.DeviceIdentity,
+                            StringComparison.OrdinalIgnoreCase))) continue;
                     AddReconnectSnapshot(
                         candidates,
                         new ConnectionSnapshot(

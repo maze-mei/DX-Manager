@@ -127,6 +127,8 @@ namespace DexManager.Services
                     return;
                 }
 
+                var queuedFile = new FileInfo(request.LocalPath);
+                bool isFile = queuedFile.Exists;
                 var rejectMessage = string.Empty;
                 var rejectCanceled = false;
                 lock (_syncRoot)
@@ -157,6 +159,11 @@ namespace DexManager.Services
                     else
                     {
                         item = new TransferWorkItem(request, session, pipe);
+                        if (isFile)
+                        {
+                            item.QueuedFileSize = queuedFile.Length;
+                            item.QueuedFileTime = queuedFile.LastWriteTimeUtc;
+                        }
                         _requests[request.RequestId] = item;
                         _queue.Add(item);
                         Publish(

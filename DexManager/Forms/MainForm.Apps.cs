@@ -226,6 +226,7 @@ namespace DexManager.Forms
             EventArgs e)
         {
             UpdateStartAppAvailability();
+            ChangedSlotApp();
             if (_selectedMode > 0 &&
                 ApplySelectedAppProfileIfAvailable())
             {
@@ -234,6 +235,14 @@ namespace DexManager.Forms
             }
 
             SaveSelectedAppIdentity();
+            if (_selectedMode > 0 && string.IsNullOrWhiteSpace(GetSelectedAppPackage()))
+            {
+                _turnScreenOffBeforeHighFps = null;
+                _turnScreenOffBox.Checked = _useHidKeyboardBox.Checked = _useHidMouseBox.Checked = true;
+                _stayAwakeBox.Checked = _flexDisplayBox.Checked = true;
+                _forceStopAppBox.Checked = false;
+                ApplyFrameRateScreenOffPolicy();
+            }
             UpdateAppProfileControls();
             UpdateRunningState();
         }
@@ -253,8 +262,9 @@ namespace DexManager.Forms
                         _selectedDeviceIdentity);
                     if (selectedMode == 0)
                     {
-                        runSettings.Scrcpy.StartAppPackage = packageName;
-                        runSettings.Scrcpy.StartAppName = appName;
+                        var target = _mirrorMode ? runSettings.MirrorOptions() : runSettings.Scrcpy;
+                        target.StartAppPackage = packageName;
+                        target.StartAppName = appName;
                     }
                     else
                     {
@@ -263,6 +273,12 @@ namespace DexManager.Forms
                             selectedMode);
                         slot.StartAppPackage = packageName;
                         slot.StartAppName = appName;
+                        if (string.IsNullOrWhiteSpace(packageName))
+                        {
+                            slot.TurnScreenOff = slot.StayAwake = slot.UseHidKeyboard = slot.UseHidMouse = slot.FlexDisplay = true;
+                            slot.TurnScreenOffBeforeHighFps = null;
+                            slot.ForceStopStartApp = false;
+                        }
                     }
                 });
             }

@@ -50,12 +50,12 @@ $hash=(Get-FileHash -LiteralPath $jar -Algorithm SHA256).Hash
 $generated=@"
 namespace DexManager.Services {
     internal static class NativeDexHelperRelease {
-        internal const string Version = "13";
+        internal const string Version = "19";
         internal const string Sha256 = "$hash";
         internal const string UpstreamCommit = "eebbba903b73d54bbd13210096ea28fe31e51200";
     }
 }
 "@
 [IO.File]::WriteAllText((Join-Path $repo 'DexManager\Services\NativeDexHelperRelease.cs'),$generated,[Text.UTF8Encoding]::new($false))
-@{Version=13;Sha256=$hash;Upstream='ScrcpyDeX v1.1';UpstreamCommit='eebbba903b73d54bbd13210096ea28fe31e51200';MinAndroidApi=33}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $repo 'NativeDex\build-info.json') -Encoding utf8NoBOM
+@{Version=19;Sha256=$hash;Upstream='ScrcpyDeX v1.1';UpstreamCommit='eebbba903b73d54bbd13210096ea28fe31e51200';MinAndroidApi=33}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $repo 'NativeDex\build-info.json') -Encoding utf8NoBOM
 Write-Host ('Built Native DeX helper: '+$hash)

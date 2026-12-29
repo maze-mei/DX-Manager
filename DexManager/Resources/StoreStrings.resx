@@ -15,7 +15,7 @@
   <data name="StoreGuideReadFailed" xml:space="preserve"><value>Could not read the bundled guide file: {0}</value></data>
   <data name="FirstRunDialogTitle" xml:space="preserve"><value>Before you start DX Manager</value></data>
   <data name="FirstRunDialogIntro" xml:space="preserve"><value>DX Manager uses Android Developer options and ADB (USB or wireless debugging) to control the connected Galaxy phone.</value></data>
-  <data name="FirstRunDialogDisplay" xml:space="preserve"><value>When you start DeX or a single window, it changes Simulate secondary displays in Developer options to create and remove a virtual display.</value></data>
+  <data name="FirstRunDialogDisplay" xml:space="preserve"><value>The selected DeX method creates a Native DeX display or uses Simulate secondary displays in Developer options. Single windows use separate virtual displays created by scrcpy.</value></data>
   <data name="FirstRunDialogPower" xml:space="preserve"><value>Depending on the selected run options, it can also temporarily change the phone screen and stay-awake settings.</value></data>
   <data name="FirstRunDialogRecovery" xml:space="preserve"><value>A virtual display or changed setting can remain after disconnection, a forced exit, or Windows shutdown. The Help center and DX Companion app explain how to clean up the phone.</value></data>
   <data name="FirstRunDialogCompanion" xml:space="preserve"><value>DX Companion app is optional and is installed only when you explicitly request it.</value></data>
@@ -70,7 +70,16 @@
   <data name="StartupStatusEnabledByPolicy" xml:space="preserve"><value>Windows startup is enabled by policy.</value></data>
   <data name="StartupStatusError" xml:space="preserve"><value>Could not change the Windows startup status.</value></data>
   <data name="GeneralMiniBarExpander.Header" xml:space="preserve"><value>Mini control bar</value></data>
-  <data name="GeneralMiniBarExpander.Description" xml:space="preserve"><value>Show a control bar beside each Scrcpy window.</value></data>
+  <data name="GeneralMiniBarExpander.Description" xml:space="preserve"><value>Show a control bar for each scrcpy window.</value></data>
+  <data name="GeneralMiniBarInsideCard.Header" xml:space="preserve"><value>Show the mini bar inside the window</value></data>
+  <data name="GeneralMiniBarInsideCard.Description" xml:space="preserve"><value>Place the bar along the inside edge of the scrcpy screen.</value></data>
+  <data name="GeneralMiniBarAutoHideCard.Header" xml:space="preserve"><value>Auto-hide the mini bar</value></data>
+  <data name="GeneralMiniBarAutoHideCard.Description" xml:space="preserve"><value>Show it near the window edge. With HID, press Alt to release the PC cursor first.</value></data>
+  <data name="GeneralRememberWindowPositionCard.Header" xml:space="preserve"><value>Remember the last window position</value></data>
+  <data name="GeneralRememberWindowPositionCard.Description" xml:space="preserve"><value>Restore DeX and Window 1–3 positions separately for each phone.</value></data>
+  <data name="GeneralResetWindowPositionsCard.Header" xml:space="preserve"><value>Reset saved window positions</value></data>
+  <data name="GeneralResetWindowPositionsCard.Description" xml:space="preserve"><value>Clear saved DeX and app-window positions for every phone.</value></data>
+  <data name="ResetWindowPositionsButton.Content" xml:space="preserve"><value>Reset all positions</value></data>
   <data name="CommonEnabled.Text" xml:space="preserve"><value>Use</value></data>
   <data name="GeneralMiniBarSideCard.Header" xml:space="preserve"><value>Mini control bar position</value></data>
   <data name="GeneralMiniBarSideCard.Description" xml:space="preserve"><value>Choose where the control bar is attached.</value></data>
@@ -166,7 +175,7 @@
   <data name="InputEnterModeCard.Description" xml:space="preserve"><value>Choose the input method.</value></data>
   <data name="InputDiagnosticsCard.Header" xml:space="preserve"><value>Keyboard diagnostic logging</value></data>
   <data name="InputDiagnosticsCard.Description" xml:space="preserve"><value>Record detailed key events in the session log only when troubleshooting.</value></data>
-  <data name="InputCompatibilityNote.Text" xml:space="preserve"><value>Scrcpy 5.0.1 (SDL3) right Shift compatibility correction is applied automatically in running Scrcpy windows.</value></data>
+  <data name="InputCompatibilityNote.Text" xml:space="preserve"><value>Scrcpy 5.2 (SDL3) right Shift compatibility correction is applied automatically in running Scrcpy windows.</value></data>
   <data name="CommonEnabledInputHangul.Text" xml:space="preserve"><value>On</value></data>
   <data name="CommonEnabledInputRightWindows.Text" xml:space="preserve"><value>On</value></data>
   <data name="CommonEnabledInputShiftSpace.Text" xml:space="preserve"><value>On</value></data>
@@ -626,7 +635,7 @@ Authorized phones: {5}</value></data>
   <data name="AboutDeveloperText.Text" xml:space="preserve"><value>Developer: maze</value></data>
   <data name="AboutCopyrightText.Text" xml:space="preserve"><value>Copyright © 2026 maze</value></data>
   <data name="AboutLicenseText.Text" xml:space="preserve"><value>DX Manager is provided under the MIT License.</value></data>
-  <data name="AboutScrcpyText.Text" xml:space="preserve"><value>This program includes and uses scrcpy 5.0.1, open-source software distributed by Genymobile and Romain Vimont under the Apache License 2.0. The Native DeX helper includes code from ScrcpyDeX v1.1 under the same license.</value></data>
+  <data name="AboutScrcpyText.Text" xml:space="preserve"><value>This program includes and uses scrcpy 5.2, open-source software distributed by Genymobile and Romain Vimont under the Apache License 2.0. The Native DeX helper includes code from ScrcpyDeX v1.1 under the same license.</value></data>
   <data name="AboutLibrariesText.Text" xml:space="preserve"><value>Bundled FFmpeg libraries are distributed under LGPL v2.1 or later, SDL3 under the zlib license, and libusb under LGPL v2.1 or later. See the third-party licenses for details.</value></data>
   <data name="AboutSamsungText.Text" xml:space="preserve"><value>This program works with Samsung DeX features on compatible Samsung devices, but is not produced, sponsored, endorsed, or distributed by Samsung Electronics. Samsung and Samsung DeX are trademarks of their respective owner.</value></data>
   <data name="AboutDisclaimerText.Text" xml:space="preserve"><value>Users are responsible for complying with applicable laws, device warranty terms, and organizational policies when using Android Developer options or ADB or changing device settings through DX Manager. To the extent permitted by law, the developer is not liable for data loss, configuration changes, device malfunction, or other direct or indirect damages arising from the use or misuse of this application.</value></data>
@@ -651,27 +660,60 @@ Authorized phones: {5}</value></data>
   <data name="ConnectionNativeBluetoothAudio.Description" xml:space="preserve"><value>Restore the Bluetooth audio output used before DeX started.</value></data>
 <data name="ExperimentalFpsWarningTitle" xml:space="preserve"><value>120 FPS warning</value></data>
 <data name="ExperimentalFpsWarningAccept" xml:space="preserve"><value>Use 120 FPS</value></data>
-<data name="ExperimentalFpsScreenWarning" xml:space="preserve"><value>120 FPS mode requires the phone screen to stay on. “Turn phone screen off” is automatically disabled and cannot be used in this mode.</value></data>
-<data name="ExperimentalFpsRiskWarning" xml:space="preserve"><value>This mode increases heat and battery consumption. Displaying static images on an OLED screen for extended periods can cause permanent burn-in.</value></data>
-<data name="ExperimentalFpsCareWarning" xml:space="preserve"><value>Avoid prolonged use or leaving the screen on unattended. Stop using this mode if the phone overheats.</value></data>
-<data name="ExperimentalFpsLimitWarning" xml:space="preserve"><value>This is an experimental maximum FPS setting. Actual FPS may be lower depending on the device, app and input activity. A constant 120 FPS is not guaranteed.</value></data>
+<data name="ExperimentalFpsScreenWarning" xml:space="preserve"><value>Native DeX 120 FPS is experimental. Selecting “Turn phone screen off” uses a screen curtain that covers the phone with black. Your selected DeX method stays unchanged.</value></data>
+<data name="ExperimentalFpsRiskWarning" xml:space="preserve"><value>The Native screen curtain is shared by DeX and single windows on the same phone. The default shortcuts are Alt+O to cover the phone and Alt+Shift+O to show it. Disconnecting releases the curtain.</value></data>
+<data name="ExperimentalFpsCareWarning" xml:space="preserve"><value>Heat and battery consumption may increase. The screen curtain covers the phone with black while keeping display processing active, so it differs from normal screen power-off.</value></data>
+<data name="ExperimentalFpsLimitWarning" xml:space="preserve"><value>120 FPS and the screen curtain are experimental. Available frame rates depend on the phone and app. If the curtain is unavailable, the phone screen stays visible.</value></data>
 <data name="ExperimentalFpsOption" xml:space="preserve"><value>120 (Experimental)</value></data>
-<data name="ConnectionNative120AutoSwitch.Header" xml:space="preserve"><value>Automatically use simulated display for 120 FPS</value></data>
-<data name="ConnectionNative120AutoSwitch.Description" xml:space="preserve"><value>Skip the method notice. The 120 FPS usage warning still appears on every launch.</value></data>
 <data name="DiagnosticsAutoSaveLogs.Header" xml:space="preserve"><value>Automatically save session logs</value></data>
 <data name="DiagnosticsAutoSaveLogs.Description" xml:space="preserve"><value>Save session and diagnostic logs in the app logs folder. Off by default.</value></data>
 <data name="DiagnosticsEnvironmentText.Text" xml:space="preserve"><value>Not checked yet.</value></data>
   <data name="InputHotkeyHint.Text" xml:space="preserve"><value>Press a non-modifier key together with any desired modifier keys.</value></data>
   <data name="CommonToggleOn.Text" xml:space="preserve"><value>On</value></data>
   <data name="CommonToggleOff.Text" xml:space="preserve"><value>Off</value></data>
+  <data name="UpdateNoticeTray" xml:space="preserve"><value>New in this update: 120 FPS in Native DeX, phone mirroring and QR pairing. Click to see all changes.</value></data>
   <data name="UpdateNoticeTitle" xml:space="preserve"><value>What's new in DX Manager {0}</value></data>
-  <data name="UpdateNoticeIntro" xml:space="preserve"><value>In DX Manager {0}, Stay awake keeps Wi-Fi Native DeX active even when the phone is running on battery power.</value></data>
-  <data name="UpdateNoticeFps" xml:space="preserve"><value>• Native DeX is the default activation mode. After disconnection, it waits about 30 seconds for the same phone to reconnect.</value></data>
-  <data name="UpdateNoticeScreenOff" xml:space="preserve"><value>• A 120 FPS DeX launch uses simulated display after you accept the switch.</value></data>
-  <data name="UpdateNoticeScrcpy" xml:space="preserve"><value>• New settings enable manual Enter / Shift+Enter switching. Enable AI app automatic line breaks in Settings when needed.</value></data>
-  <data name="UpdateNoticeCompanion" xml:space="preserve"><value>• Includes the shared DX Companion {1}. Check the installed version under Settings → Companion.</value></data>
+  <data name="UpdateNoticeIntro" xml:space="preserve"><value>What’s new in DX Manager {0}</value></data>
+  <data name="UpdateNoticeFps" xml:space="preserve"><value>• Run Native DeX at up to 120 FPS without switching to a simulated display.</value></data>
+  <data name="UpdateNoticeScreenOff" xml:space="preserve"><value>• Use the screen curtain to keep your phone screen black while running Native DeX at 120 FPS.</value></data>
+  <data name="UpdateNoticeMirroring" xml:space="preserve"><value>• Mirror and control your phone screen on your PC.</value></data>
+  <data name="UpdateNoticeTelemetry" xml:space="preserve"><value>• See live battery level, temperature and connection status in the main window and session title bars.</value></data>
+  <data name="UpdateNoticeWireless" xml:space="preserve"><value>• Pair using a QR code and enjoy improved wireless connections and reconnection.</value></data>
+  <data name="UpdateNoticeConvenience" xml:space="preserve"><value>• DX Manager now remembers window positions and offers an improved mini control bar and video codec selection.</value></data>
+  <data name="UpdateNoticeFixes" xml:space="preserve"><value>• Other bug fixes and stability improvements.</value></data>
   <data name="UpdateNoticeConfirm" xml:space="preserve"><value>OK</value></data>
   <data name="ConnectionUsb.Content" xml:space="preserve"><value>USB</value></data>
   <data name="ConnectionWireless.Content" xml:space="preserve"><value>Wi-Fi</value></data>
   <data name="DiagnosticsReportStatusText.Text" xml:space="preserve"><value>Save a report with private data masked.</value></data>
+  <data name="ExperimentalFpsLegacyScreenWarning" xml:space="preserve"><value>120 FPS in simulated secondary-display mode requires the phone screen to stay on. Selecting 120 FPS disables the Turn phone screen off launch option.</value></data>
+  <data name="ExperimentalFpsLegacyRiskWarning" xml:space="preserve"><value>Manually turning off the phone screen or letting the phone sleep may reduce the frame rate. Selecting 30 or 60 FPS enables the Turn phone screen off option.</value></data>
+  <data name="ExperimentalFpsLegacyCareWarning" xml:space="preserve"><value>Heat and battery consumption may increase. Avoid leaving static images on an OLED screen for extended periods, as this can cause burn-in.</value></data>
+  <data name="ExperimentalFpsLegacyLimitWarning" xml:space="preserve"><value>120 FPS is an experimental maximum frame-rate setting. Actual frame rates depend on the phone, app and on-screen activity.</value></data>
+  <data name="ExperimentalFpsSingleScreenWarning" xml:space="preserve"><value>120 FPS in standalone single-window mode requires the phone screen to stay on. Selecting 120 FPS disables the Turn phone screen off launch option.</value></data>
+  <data name="ExperimentalFpsWarningRead" xml:space="preserve"><value>I have read this warning.</value></data>
+  <data name="ExperimentalFpsConsentSaveFailed" xml:space="preserve"><value>Could not save the 120 FPS warning acknowledgement. The warning will appear again on the next launch.</value></data>
+  <data name="ExperimentalFpsSingleNativeScreenWarning" xml:space="preserve"><value>120 FPS in single-window mode is experimental. Native DeX is running on this phone, so selecting “Turn phone screen off” uses the screen curtain.</value></data>
+  <data name="SensorQr.Content" xml:space="preserve"><value>Pair with QR</value></data>
+  <data name="SensorTls.Content" xml:space="preserve"><value>USB → Wi-Fi (TLS)</value></data>
+  <data name="SensorTlsCard.Header" xml:space="preserve"><value>Encrypted connection</value></data>
+  <data name="SensorTlsCard.Description" xml:space="preserve"><value>Enable wireless debugging on your phone.</value></data>
+  <data name="SensorQrPrompt" xml:space="preserve"><value>Open Developer options → Wireless debugging → Pair device with QR code. Scan within two minutes.</value></data>
+  <data name="SensorQrBusy" xml:space="preserve"><value>Phone found. Pairing…</value></data>
+  <data name="SensorQrRetry" xml:space="preserve"><value>Try a new QR code.</value></data>
+  <data name="SensorTlsHelp" xml:space="preserve"><value>Enable wireless debugging and pair with QR first.</value></data>
+  <data name="PairPortHint" xml:space="preserve"><value>Enter the pairing port shown on the phone.</value></data>
+  <data name="SettingsNavSponsor.Content" xml:space="preserve"><value>Donate</value></data>
+  <data name="SponsorHeading.Text" xml:space="preserve"><value>Support DX Manager</value></data>
+  <data name="SponsorLine.Text" xml:space="preserve"><value>DeX runs on Galaxy. The developer runs on coffee.</value></data>
+  <data name="SponsorInvite.Text" xml:space="preserve"><value>If you find DX Manager useful, you can support me with a cup of coffee.</value></data>
+  <data name="SponsorDetails.Text" xml:space="preserve"><value>Your support helps me develop and maintain DX Manager and keeps my coffee mug full.</value></data>
+  <data name="SponsorThanks.Text" xml:space="preserve"><value>Thank you for using DX Manager!</value></data>
+  <data name="SponsorFailed" xml:space="preserve"><value>Could not open the support page.</value></data>
+  <data name="ConnectionPairingPortBox.PlaceholderText" xml:space="preserve"><value>Pairing port</value></data>
+  <data name="WirelessResetCard.Header" xml:space="preserve"><value>Reset wireless connection</value></data>
+  <data name="WirelessResetCard.Description" xml:space="preserve"><value>Clear the saved address and port for this phone and switch to USB.</value></data>
+  <data name="WirelessResetButton.Content" xml:space="preserve"><value>Reset wireless</value></data>
+  <data name="WirelessResetConfirm" xml:space="preserve"><value>This will disconnect Wi-Fi ADB, clear the saved address and port, and switch to USB. Phone pairing and other settings are preserved.</value></data>
+  <data name="WirelessResetDone" xml:space="preserve"><value>Wireless settings reset. Switched to USB.</value></data>
+  <data name="WirelessResetPartial" xml:space="preserve"><value>Wireless settings reset. Could not confirm disconnection of the previous Wi-Fi session.</value></data>
 </root>

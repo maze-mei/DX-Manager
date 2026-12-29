@@ -62,7 +62,7 @@ internal static class LocalizationUiIntegrationTests
         Call(options, "ShowPage", 5);
         PumpMessages();
         var page = (Control)((IList)Field(options, "_pages"))[5];
-        Check(ContainsText(page, "scrcpy 5.0.1") && ContainsText(page, "ScrcpyDeX v1.1") &&
+        Check(ContainsText(page, "scrcpy 5.2") && ContainsText(page, "ScrcpyDeX v1.1") &&
               !ContainsText(page, "scrcpy 4.1"), "About shows the current runtime and native license in " + language);
         Check(ContainsText(page, language == AppLanguage.Korean ? "버그 신고 및 문의" : "Bug reports and support"),
               "About shows the localized support label in " + language);
@@ -102,7 +102,7 @@ internal static class LocalizationUiIntegrationTests
         foreach(var pair in new[]{
             new[]{"FirstRunDialog","Intro","Display","Power","Recovery","Companion","Independent","Liability"},
             new[]{"ExperimentalFps","ScreenWarning","RiskWarning","CareWarning","LimitWarning"},
-            new[]{"UpdateNotice","Title","Intro","Fps","ScreenOff","Scrcpy","Companion","Confirm"}})
+            new[]{"UpdateNotice","Title","Intro","Fps","ScreenOff","Mirroring","Telemetry","Wireless","Convenience","Fixes","Confirm"}})
         {
             var rm=new ResourceManager("DexManager.Resources.StoreStrings",Product);
             foreach(var suffix in pair.Skip(1)){var value=rm.GetString(pair[0]+suffix,CultureInfo.GetCultureInfo("en"));Check(!string.IsNullOrWhiteSpace(value),"dynamic resource resolves: "+pair[0]+suffix);Text(value,pair[0]+suffix);}
@@ -149,7 +149,7 @@ internal static class LocalizationUiIntegrationTests
                     for(var mode=0;mode<=3;mode++){Call(main,"DisplayMode",mode);Scan(main,"English main mode"+mode+"/"+theme);}
                     Call(main,"DisplayMode",0);Capture(main,"English-Main-"+theme);
                     using(var options=new SettingsForm(store,settings,adb,wifi,null,null,null,null,log,null,null,null,null,null,null,null,
-                        ()=>new List<EnvironmentCheckItem>{new EnvironmentCheckItem{Name="scrcpy version",Message="5.0.1",Status=EnvironmentCheckStatus.Passed}}))
+                        ()=>new List<EnvironmentCheckItem>{new EnvironmentCheckItem{Name="scrcpy version",Message="5.2",Status=EnvironmentCheckStatus.Passed}}))
                     {
                         Show(options);
                         for(var page=0;page<7;page++)
@@ -164,8 +164,8 @@ internal static class LocalizationUiIntegrationTests
                         Call(options,"ShowPage",4);Call(options,"RefreshStoreEnvironment");
                         var label=(Label)((IDictionary)Field(options,"_storeEditors"))["DiagnosticEnvironmentText"];
                         var deadline=DateTime.UtcNow.AddSeconds(3);
-                        while(!label.Text.Contains("5.0.1") && DateTime.UtcNow<deadline){PumpMessages();Thread.Sleep(10);}
-                        Check(label.Text.Contains("5.0.1"),"English environment check completes");Scan(options,"English diagnostics complete/"+theme);
+                        while(!label.Text.Contains("5.2") && DateTime.UtcNow<deadline){PumpMessages();Thread.Sleep(10);}
+                        Check(label.Text.Contains("5.2"),"English environment check completes");Scan(options,"English diagnostics complete/"+theme);
                     }
                     using(var helpForm=new HelpForm())
                     {

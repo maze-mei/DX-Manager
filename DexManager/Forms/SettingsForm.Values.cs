@@ -59,6 +59,9 @@ namespace DexManager.Forms
                 _settings.Features.ShowConnectedDeviceInfo;
             _miniControlBarBox.Checked =
                 _settings.Features.MiniControlBarEnabled;
+            _miniBarInsideBox.Checked = _settings.Features.MiniControlBarInsideWindow;
+            _miniBarAutoHideBox.Checked = _settings.Features.MiniControlBarAutoHide;
+            _rememberWindowPositionBox.Checked = _settings.Features.RememberScrcpyWindowPosition;
             foreach (var item in _miniControlBarSideBox.Items)
             {
                 var option = item as MiniControlBarSideOption;
@@ -304,6 +307,9 @@ namespace DexManager.Forms
                 _phoneToPcTransferBox.Checked;
             settings.Features.MiniControlBarEnabled =
                 _miniControlBarBox.Checked;
+            settings.Features.MiniControlBarInsideWindow = _miniBarInsideBox.Checked;
+            settings.Features.MiniControlBarAutoHide = _miniBarAutoHideBox.Checked;
+            settings.Features.RememberScrcpyWindowPosition = _rememberWindowPositionBox.Checked;
             var miniControlBarSide =
                 _miniControlBarSideBox.SelectedItem as
                     MiniControlBarSideOption;
@@ -437,7 +443,7 @@ namespace DexManager.Forms
             profile.WirelessHost = host;
             profile.WirelessPort = port;
             profile.AutoReconnect =
-                _wirelessAutoReconnectBox.Checked;
+                profile.Mode == AdbConnectionMode.Wireless && _wirelessAutoReconnectBox.Checked;
         }
 
         private void EnsureExecutableExists(string configuredPath)

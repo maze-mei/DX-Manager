@@ -301,6 +301,10 @@ public final class SessionGuardianService extends Service {
                     GuardianSessionStore.load(this))) {
                 return;
             }
+            if (GuardianPreferences.loadDelaySeconds(this) != delaySeconds) {
+                scheduleDisconnectCleanup(scheduledSession);
+                return;
+            }
             if(NativeSessionBridge.hasSession(this)){NativeSessionBridge.updatePolicyAsync(this);return;}
             CleanupCoordinator.Snapshot snapshot =
                     CleanupCoordinator.cleanup(this, true, true);
@@ -311,7 +315,7 @@ public final class SessionGuardianService extends Service {
                 completeAndStop();
             } else {
                 Log.w(TAG, "Guardian disconnect cleanup failed; retrying.");
-                scheduleDisconnectCleanupRetry(scheduledSession);
+                scheduleDisconnectCleanupRetry(scheduledSession, delaySeconds);
             }
         };
         mainHandler.postDelayed(
@@ -433,10 +437,11 @@ public final class SessionGuardianService extends Service {
     }
 
     private void scheduleDisconnectCleanupRetry(
-            GuardianSessionStore.Session session) {
+            GuardianSessionStore.Session session, int delaySeconds) {
         pendingCleanup = () -> {
             pendingCleanup = null;
             if (connected || stopRequested
+                    || GuardianPreferences.loadDelaySeconds(this) != delaySeconds
                     || isConfiguredTransportConnected(session)
                     || !session.matches(GuardianSessionStore.load(this))) {
                 return;

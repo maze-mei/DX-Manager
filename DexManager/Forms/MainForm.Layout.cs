@@ -71,6 +71,17 @@ namespace DexManager.Forms
             ApplyCardTheme(_displayCard);
             ApplyCardTheme(_optionsCard);
             ApplyCardTheme(_appCard);
+            if (_phonePanel != null)
+            {
+                _phonePanel.FillColor = _theme.CardSoft;
+                _phonePanel.BorderColor = _theme.ControlBorder;
+                for(int i=0;i<_values.Length;i++)_values[i].ForeColor = i<3 ? _theme.TextSecondary : _theme.TextPrimary;
+                _marks[0].ForeColor = _marks[2].ForeColor = _tempMarker.ForeColor = _theme.Accent;
+                _panelMode.ForeColor = _theme.Accent;
+                _codec.BackColor = _theme.CardBackground;
+                _codecLabel.ForeColor = _pcAudio.ForeColor = _fullscreen.ForeColor = _theme.TextPrimary;
+                _phonePanel.Invalidate(true);
+            }
             _displaySettingsTitle.ForeColor = _theme.TextPrimary;
             _optionsTitle.ForeColor = _theme.TextPrimary;
 
@@ -328,6 +339,7 @@ namespace DexManager.Forms
                 Place(buttons[i], 4, 92 + i * 42, 226, 36);
                 buttons[i].CornerRadius = 5;
             }
+            Place(_mirrorAction,4,260,226,36);
             Place(_helpSidebarButton, 4, height - 138, 226, 36);
             Place(_settingsSidebarButton, 4, height - 92, 226, 36);
             RefreshHeaderDevices();

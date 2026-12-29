@@ -20,6 +20,14 @@ final class ForegroundAppRegistry {
 
     synchronized boolean isAvailable() { return available; }
 
+    synchronized boolean invalidateStaleSnapshot(Listener expected) {
+        if (listener != expected || !available) return false;
+        packages.clear();
+        windows.clear();
+        listener.availability(++sequence, true);
+        return true;
+    }
+
     synchronized void attach(Listener newListener) {
         listener = newListener;
         listener.availability(++sequence, available);

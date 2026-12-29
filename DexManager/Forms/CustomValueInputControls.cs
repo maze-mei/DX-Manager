@@ -150,6 +150,7 @@ namespace DexManager.Forms
         public decimal Maximum { get; set; }
         public decimal Increment { get; set; }
         public bool ShowStepButtons { get; set; }
+        public bool AllowBlank { get; set; }
         public bool RestorePreviousValueOnMinimumReject { get; set; }
         public bool RestorePreviousValueOnMaximumReject { get; set; }
 
@@ -265,6 +266,7 @@ namespace DexManager.Forms
 
         private void CommitTextValue()
         {
+            if (AllowBlank && string.IsNullOrWhiteSpace(Text)) return;
             decimal parsed;
             var hasParsedValue = decimal.TryParse(Text, out parsed);
             var belowMinimum = hasParsedValue && parsed < Minimum;

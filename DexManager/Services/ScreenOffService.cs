@@ -56,6 +56,7 @@ namespace DexManager.Services
         }
 
         internal Func<bool> CanTurnPhoneScreenOff { get; set; }
+        internal PhoneDisplayPolicyService PhoneDisplayPolicy { get; set; }
 
         public bool Reapply(string serial, Func<bool> shouldRun)
         {
@@ -77,6 +78,8 @@ namespace DexManager.Services
             {
                 return _launchCoordinator.RunExclusive(delegate
                 {
+                    if (!_shutdownSignal.WaitOne(0) && shouldRun() && PhoneDisplayPolicy != null &&
+                        PhoneDisplayPolicy.RequestAutomaticHide(serial)) return true;
                     if (_shutdownSignal.WaitOne(0) || !shouldRun() ||
                         (CanTurnPhoneScreenOff != null && !CanTurnPhoneScreenOff()))
                     {
@@ -191,8 +194,12 @@ namespace DexManager.Services
                         serial,
                         LocalizationService.Get(
                             "Log.ScreenOff.Starting")));
-                    process.Start();
-                    started = true;
+                    lock (_stateLock)
+                    {
+                        if (_disposed || _shutdownSignal.WaitOne(0) || _adbService.IsProcessShutdownRequested) return false;
+                        process.Start();
+                        started = true;
+                    }
                     process.BeginOutputReadLine();
                     process.BeginErrorReadLine();
 

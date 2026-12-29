@@ -27,6 +27,26 @@ namespace DexManager.Services
             new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private Timer _timer;
         private int _polling;
+        private int _refreshPending;
+        private int _reconnecting;
+
+        private void ScheduleReconnect(DeviceRegistrySnapshot snapshot)
+        {
+            if (Interlocked.CompareExchange(ref _reconnecting, 1, 0) != 0) return;
+            System.Threading.Tasks.Task.Run(delegate
+            {
+                try
+                {
+                    if (!IsStopping && _wirelessAdbService.TryReconnect(false, snapshot) && !IsStopping)
+                        RequestRefresh();
+                }
+                catch (Exception error)
+                {
+                    if (!IsStopping) _logService.Warning("Wi-Fi reconnect: " + error.GetType().Name);
+                }
+                finally { Interlocked.Exchange(ref _reconnecting, 0); }
+            });
+        }
         private int _stopping = 1;
         private int _disposed;
         private DateTime _missingSinceUtc = DateTime.MinValue;
@@ -79,8 +99,53 @@ namespace DexManager.Services
                 Interlocked.Exchange(ref _stopping, 0);
                 _missingSinceUtc = DateTime.MinValue;
                 _timer = new Timer(Poll, null, 0, _intervalMs);
+                if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ADB_SERVER_SOCKET")) &&
+                    string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ANDROID_ADB_SERVER_ADDRESS")) &&
+                    string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ANDROID_ADB_SERVER_PORT")) &&
+                    System.IO.Path.GetFullPath(_adbService.AdbPath).Equals(Environment.GetEnvironmentVariable("ADB"),StringComparison.OrdinalIgnoreCase))
+                {
+                    _tracker = new CancellationTokenSource();
+                    var token = _tracker.Token;
+                    System.Threading.Tasks.Task.Run(()=>WatchDevices(token));
+                }
                 _logService.Progress(LocalizationService.Get(
                     "Log.DeviceMonitor.Started"));
+            }
+        }
+
+        private CancellationTokenSource _tracker;
+        private static void ReadBytes(System.IO.Stream input,byte[] buffer)
+        {
+            int offset=0;
+            while(offset<buffer.Length){
+                int n=input.Read(buffer,offset,buffer.Length-offset);
+                if(n==0)throw new System.IO.EndOfStreamException();
+                offset+=n;
+            }
+        }
+        private void WatchDevices(CancellationToken token)
+        {
+            while(!token.IsCancellationRequested) {
+                try {
+                    using(var socket=new System.Net.Sockets.TcpClient())
+                    using(token.Register(socket.Close)){
+                        socket.Connect(System.Net.IPAddress.Loopback,5037);
+                        var stream=socket.GetStream();
+                        var command=System.Text.Encoding.ASCII.GetBytes("0012host:track-devices");
+                        stream.Write(command,0,command.Length);
+                        var header=new byte[4];
+                        ReadBytes(stream,header);
+                        if(System.Text.Encoding.ASCII.GetString(header)!="OKAY")return;
+                        while(!token.IsCancellationRequested){
+                            ReadBytes(stream,header);
+                            int count;
+                            if(!int.TryParse(System.Text.Encoding.ASCII.GetString(header),System.Globalization.NumberStyles.HexNumber,System.Globalization.CultureInfo.InvariantCulture,out count))return;
+                            ReadBytes(stream,new byte[count]);
+                            if(!token.IsCancellationRequested)RequestRefresh();
+                        }
+                    }
+                } catch(System.IO.IOException){} catch(System.Net.Sockets.SocketException){} catch(ObjectDisposedException){return;}
+                if(token.WaitHandle.WaitOne(5000))return;
             }
         }
 
@@ -88,7 +153,9 @@ namespace DexManager.Services
         {
             lock (_lifecycleLock)
             {
-                if (_timer != null && !IsStopping) _timer.Change(0, _intervalMs);
+                if (_timer == null || IsStopping) return;
+                Interlocked.Exchange(ref _refreshPending, 1);
+                _timer.Change(0, _intervalMs);
             }
         }
         public void Stop()
@@ -104,6 +171,7 @@ namespace DexManager.Services
             lock (_lifecycleLock)
             {
                 Interlocked.Exchange(ref _stopping, 1);
+                if (_tracker != null) _tracker.Cancel();
                 if (_timer != null)
                     _timer.Change(Timeout.Infinite, Timeout.Infinite);
             }
@@ -121,6 +189,7 @@ namespace DexManager.Services
         private void StopTimer()
         {
             Interlocked.Exchange(ref _stopping, 1);
+            if(_tracker!=null)_tracker.Cancel();
             var timer = Interlocked.Exchange(ref _timer, null);
             if (timer == null) return;
 
@@ -139,6 +208,7 @@ namespace DexManager.Services
 
             try
             {
+                Interlocked.Exchange(ref _refreshPending, 0);
                 IList<AdbDeviceInfo> devices;
                 if (!_adbService.TryGetDevices(false, out devices) ||
                     IsStopping)
@@ -147,35 +217,19 @@ namespace DexManager.Services
                 }
 
                 RefreshVisibleDevices(devices);
+                devices = FilterConfiguredTransports(devices);
                 ReconcilePhysicalDevices(devices);
                 var eligibleDevices = GetEligibleDevices(devices);
-                var preferred = _wirelessAdbService.FindPreferredDevice(
-                    eligibleDevices,
-                    _wirelessAdbService.SelectedSerial);
-                if (preferred == null &&
-                    _wirelessAdbService.TryReconnect(
-                        false,
-                        _physicalDeviceRegistry.Current))
-                {
-                    if (!_adbService.TryGetDevices(false, out devices) ||
-                        IsStopping)
-                    {
-                        return;
-                    }
-                    RefreshVisibleDevices(devices);
-                    ReconcilePhysicalDevices(devices);
-                    eligibleDevices = GetEligibleDevices(devices);
-                    preferred = _wirelessAdbService.FindPreferredDevice(
-                        eligibleDevices,
-                        _wirelessAdbService.SelectedSerial);
-                }
-
                 if (IsStopping) return;
                 var selection = _wirelessAdbService
                     .SelectPreferredDeviceWithGeneration(
                         eligibleDevices,
                         _pinnedTransportSerial);
-                preferred = selection.Device;
+                var preferred = selection.Device;
+                var snapshot = _physicalDeviceRegistry.Current;
+                if (_wirelessAdbService.IsWirelessMode &&
+                    (preferred == null || _wirelessAdbService.HasMissingReconnectTarget(snapshot)))
+                    ScheduleReconnect(snapshot);
                 if (preferred != null)
                     PinSelectedDevice(preferred);
 
@@ -228,6 +282,8 @@ namespace DexManager.Services
             finally
             {
                 Interlocked.Exchange(ref _polling, 0);
+                if (Interlocked.Exchange(ref _refreshPending, 0) != 0 && !IsStopping)
+                    ThreadPool.QueueUserWorkItem(delegate { RequestRefresh(); });
             }
         }
 
@@ -454,6 +510,29 @@ namespace DexManager.Services
                 _visibleDeviceSerials.Add(serial);
         }
 
+        private IList<AdbDeviceInfo> FilterConfiguredTransports(IList<AdbDeviceInfo> devices)
+        {
+            var result = new List<AdbDeviceInfo>();
+            foreach (var device in devices)
+            {
+                if (device == null || string.IsNullOrWhiteSpace(device.Serial)) continue;
+                if (AdbService.IsWirelessSerial(device.Serial))
+                {
+                    if (!device.IsAuthorized || !_wirelessAdbService.HasWirelessProfile) { _deviceIdentityCache.Remove(device.Serial); continue; }
+                    var identity = GetDeviceIdentity(device.Serial);
+                    if (!_wirelessAdbService.AcceptWirelessTransport(identity, device.Serial))
+                    {
+                        if (_ignoredDeviceLog.Add("wireless:" + device.Serial))
+                            _logService.Diagnostic("Connection", "Ignored wireless transport outside device policy: " +
+                                device.Serial + ", identity=" + identity);
+                        continue;
+                    }
+                }
+                result.Add(device);
+            }
+            return result;
+        }
+
         private void ReconcilePhysicalDevices(IList<AdbDeviceInfo> devices)
         {
             var observations = new List<DiscoveredDeviceTransport>();
@@ -462,6 +541,7 @@ namespace DexManager.Services
                 if (device == null ||
                     string.IsNullOrWhiteSpace(device.Serial)) continue;
                 var authorized = device.Status == AdbDeviceStatus.Device;
+                if (!authorized) _deviceIdentityCache.Remove(device.Serial);
                 observations.Add(new DiscoveredDeviceTransport
                 {
                     DeviceIdentity = authorized

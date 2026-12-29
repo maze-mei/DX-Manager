@@ -86,19 +86,20 @@ namespace DexManager.Services
                     else
                     {
                         ThrowIfUnsupportedSchema(recoveryException);
-                        var tempPath = FindRecoveryTempPath();
-                        if (TryLoadCandidate(
-                            tempPath,
-                            out settings,
-                            out originalSchemaVersion,
-                            out settingsNormalized,
-                            out recoveryException))
+                        bool recovered = false;
+                        foreach (var tempPath in RecoveryTempPaths())
                         {
-                            sourcePath = tempPath;
-                        }
-                        else
-                        {
+                            if (TryLoadCandidate(tempPath, out settings, out originalSchemaVersion,
+                                out settingsNormalized, out recoveryException))
+                            {
+                                sourcePath = tempPath;
+                                recovered = true;
+                                break;
+                            }
                             ThrowIfUnsupportedSchema(recoveryException);
+                        }
+                        if (!recovered)
+                        {
                             var defaults = AppSettings.CreateDefault();
                             LocalizationService.Apply(defaults.Language);
                             Save(defaults);
@@ -263,7 +264,7 @@ namespace DexManager.Services
             originalSchemaVersion = 0;
             settingsNormalized = false;
             error = null;
-            if (!File.Exists(path)) return false;
+            if (string.IsNullOrEmpty(path)) return false;
 
             try
             {
@@ -296,6 +297,10 @@ namespace DexManager.Services
                     Serialize(settings));
                 return true;
             }
+            catch (FileNotFoundException) { return false; }
+            catch (DirectoryNotFoundException) { return false; }
+            catch (UnauthorizedAccessException) { throw; }
+            catch (IOException) { throw; }
             catch (Exception ex)
             {
                 settings = null;
@@ -460,36 +465,20 @@ namespace DexManager.Services
             ReplaceWithBackupPreserved(tempPath, backupPath);
         }
 
-        private string FindRecoveryTempPath()
+        private System.Collections.Generic.IEnumerable<string> RecoveryTempPaths()
         {
-            var legacyTempPath = SettingsFilePath + ".tmp";
-            if (File.Exists(legacyTempPath)) return legacyTempPath;
-
             var directory = Path.GetDirectoryName(SettingsFilePath);
-            if (string.IsNullOrWhiteSpace(directory) ||
-                !Directory.Exists(directory))
-                return legacyTempPath;
-
-            try
+            if (!Directory.Exists(directory)) yield break;
+            var legacy = SettingsFilePath + ".tmp";
+            if (File.Exists(legacy)) yield return legacy;
+            var files = new DirectoryInfo(directory).GetFiles(Path.GetFileName(SettingsFilePath) + ".*.tmp");
+            Array.Sort(files, (left, right) => right.LastWriteTimeUtc.CompareTo(left.LastWriteTimeUtc));
+            foreach (var file in files)
             {
-                var pattern = Path.GetFileName(SettingsFilePath) + ".*.tmp";
-                FileInfo newest = null;
-                foreach (var path in Directory.GetFiles(directory, pattern))
-                {
-                    var candidate = new FileInfo(path);
-                    if (newest == null ||
-                        candidate.LastWriteTimeUtc > newest.LastWriteTimeUtc)
-                        newest = candidate;
-                }
-                return newest == null ? legacyTempPath : newest.FullName;
-            }
-            catch (IOException)
-            {
-                return legacyTempPath;
-            }
-            catch (UnauthorizedAccessException)
-            {
-                return legacyTempPath;
+                Guid id;
+                var suffix = Path.GetFileNameWithoutExtension(file.Name);
+                if (Guid.TryParseExact(Path.GetExtension(suffix).TrimStart('.'), "N", out id))
+                    yield return file.FullName;
             }
         }
 
@@ -619,6 +608,9 @@ namespace DexManager.Services
                 source.DeviceWirelessConnectionProfiles;
             target.RecentCustomResolutions =
                 source.RecentCustomResolutions;
+            target.ScrcpyWindowPositions = source.ScrcpyWindowPositions;
+            target.WindowPositionResetGeneration = source.WindowPositionResetGeneration;
+            target.DesktopPreviewMigrated = source.DesktopPreviewMigrated;
         }
     }
 }

@@ -29,20 +29,21 @@ final class PhoneTransferPlanner {
     private PhoneTransferPlanner() {
     }
 
-    static Plan create(Context context, List<Uri> roots) throws Exception {
+    interface CancellationCheck { void check() throws java.io.IOException; }
+    static Plan create(Context context, List<Uri> roots, CancellationCheck cancel) throws Exception {
         if (roots == null || roots.isEmpty()) {
             throw new IllegalArgumentException("No files were shared.");
         }
         List<PhoneTransferEntry> entries = new ArrayList<>();
-        Set<String> visited = new HashSet<>();
         for (int index = 0; index < roots.size(); index++) {
+            cancel.check();
             Uri uri = roots.get(index);
             if (uri == null) {
-                continue;
+                throw new IllegalArgumentException("Missing shared document.");
             }
             DocumentInfo info = inspect(context, uri);
             add(context, uri, info, index + 1,
-                    sanitizeSegment(info.name), entries, visited, 0);
+                    sanitizeSegment(info.name), entries, new HashSet<>(), 0, cancel);
         }
         if (entries.isEmpty()) {
             throw new IllegalArgumentException("No readable files were shared.");
@@ -65,7 +66,8 @@ final class PhoneTransferPlanner {
     private static void add(Context context, Uri uri, DocumentInfo info,
             int rootId, String relativePath,
             List<PhoneTransferEntry> entries, Set<String> visited,
-            int depth) throws Exception {
+            int depth, CancellationCheck cancel) throws Exception {
+        cancel.check();
         if (depth > MAX_DEPTH) {
             throw new IllegalArgumentException("Folder nesting is too deep.");
         }
@@ -74,7 +76,7 @@ final class PhoneTransferPlanner {
         }
         String visitKey = uri.toString();
         if (!visited.add(visitKey)) {
-            return;
+            throw new IllegalArgumentException("Duplicate or cyclic folder entry.");
         }
 
         entries.add(new PhoneTransferEntry(
@@ -84,7 +86,7 @@ final class PhoneTransferPlanner {
             return;
         }
 
-        List<DocumentChild> children = listChildren(context, uri, info.documentId);
+        List<DocumentChild> children = listChildren(context, uri, info.documentId, cancel);
         List<String> names = new ArrayList<>();
         List<Boolean> directories = new ArrayList<>();
         for (DocumentChild child : children) {
@@ -96,7 +98,7 @@ final class PhoneTransferPlanner {
             DocumentChild child = children.get(index);
             add(context, child.uri, child.info, rootId,
                     relativePath + "/" + segments.get(index),
-                    entries, visited, depth + 1);
+                    entries, visited, depth + 1, cancel);
         }
     }
 
@@ -165,7 +167,7 @@ final class PhoneTransferPlanner {
     }
 
     private static List<DocumentChild> listChildren(
-            Context context, Uri parent, String parentDocumentId)
+            Context context, Uri parent, String parentDocumentId, CancellationCheck cancel)
             throws Exception {
         if (parentDocumentId == null || parentDocumentId.isEmpty()) {
             throw new IllegalArgumentException(
@@ -194,10 +196,11 @@ final class PhoneTransferPlanner {
                         "This folder provider returned no child list.");
             }
             while (cursor.moveToNext()) {
+                cancel.check();
                 String childId = getString(cursor,
                         DocumentsContract.Document.COLUMN_DOCUMENT_ID);
                 if (childId == null || childId.isEmpty()) {
-                    continue;
+                    throw new IllegalArgumentException("Folder entry has no document ID.");
                 }
                 Uri childUri;
                 try {
@@ -219,6 +222,11 @@ final class PhoneTransferPlanner {
                         getLong(cursor,
                                 DocumentsContract.Document.COLUMN_LAST_MODIFIED, 0),
                         childId)));
+            }
+            android.os.Bundle extras = cursor.getExtras();
+            if (extras != null && (extras.getBoolean(DocumentsContract.EXTRA_LOADING, false)
+                    || extras.getString(DocumentsContract.EXTRA_ERROR) != null)) {
+                throw new IllegalArgumentException("Incomplete folder listing.");
             }
         }
         return result;

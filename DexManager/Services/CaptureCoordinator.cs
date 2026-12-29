@@ -65,6 +65,12 @@ namespace DexManager.Services
         public event EventHandler<CaptureCompletedEventArgs> CaptureCompleted;
         public event EventHandler<CaptureFailedEventArgs> CaptureFailed;
         public event EventHandler CaptureModeStarted;
+        internal event EventHandler CaptureStarting;
+        private int _capturesInProgress;
+        internal bool ShouldHideControls
+        {
+            get { return _waitingForCaptureChoice || _capturesInProgress > 0; }
+        }
         public event EventHandler ExitHotkeyPressed;
 
         public void Start()
@@ -346,12 +352,16 @@ namespace DexManager.Services
         private void RunCaptureAsync(Func<CaptureResult> captureAction)
         {
             if (_disposed) return;
+            _capturesInProgress++;
+            var starting = CaptureStarting;
+            if (starting != null) starting(this, EventArgs.Empty);
             Task.Run(delegate
             {
                 System.Threading.Thread.Sleep(100);
                 return captureAction();
             }).ContinueWith(task =>
             {
+                _capturesInProgress--;
                 if (_disposed)
                 {
                     if (task.IsFaulted)
@@ -384,6 +394,8 @@ namespace DexManager.Services
                     handler(this, new CaptureCompletedEventArgs(task.Result));
             }, TaskScheduler.FromCurrentSynchronizationContext());
         }
+
+        internal void CancelPendingCapture() { CancelCaptureMode("Tray"); }
 
         private void CancelCaptureMode(string reason)
         {

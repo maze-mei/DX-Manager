@@ -165,7 +165,7 @@ namespace DexManager.Forms
                 _disconnectedSerials.Add(serial);
 
             var shouldWake = _managedSerialHistory.Remove(serial) ||
-                IsScreenOffRequestedForSerial(serial);
+                GetScreenOffSerials().Contains(serial);
             if (shouldWake) _deferredPhoneWakeSerials.Add(serial);
             _phoneScreenWakeInProgress.Remove(serial);
             UpdatePhoneScreenWakeSchedule();

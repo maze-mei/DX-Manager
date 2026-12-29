@@ -10,7 +10,7 @@ namespace DexManager.Models
     [DataContract]
     public sealed class AppSettings
     {
-        public const int CurrentSchemaVersion = 34;
+        public const int CurrentSchemaVersion = 35;
         public const int MaximumRecentCustomResolutions = 5;
 
         [DataMember(Order = 1)] public int SchemaVersion { get; set; }
@@ -44,11 +44,39 @@ namespace DexManager.Models
             get;
             set;
         }
+        [DataMember(Order = 18)]
+        public List<ScrcpyWindowPosition> ScrcpyWindowPositions { get; set; }
+        [DataMember(Order = 19)]
+        public long WindowPositionResetGeneration { get; set; }
+        [DataMember(Order = 20)] public bool DesktopPreviewMigrated { get; set; }
+
+        // Remove the retired preview checkbox's exact token once. Preserve quoted
+        // values and allow an explicit advanced argument after migration.
+        internal static string RemovePreviewDesktopFlag(string arguments)
+        {
+            if (string.IsNullOrEmpty(arguments) || !arguments.Contains("--vd-desktop-mode")) return arguments;
+            return System.Text.RegularExpressions.Regex.Replace(arguments, @"(?:[^\s""]|""[^""]*"")+", match =>
+                match.Value == "--vd-desktop-mode" || match.Value == "\"--vd-desktop-mode\"" ? string.Empty : match.Value).Trim();
+        }
+
+        private void MigrateDesktopPreview()
+        {
+            if (DesktopPreviewMigrated) return;
+            foreach (var slot in SingleWindowSlots) slot.AdditionalArguments = RemovePreviewDesktopFlag(slot.AdditionalArguments);
+            foreach (var app in SingleWindowAppProfiles) app.AdditionalArguments = RemovePreviewDesktopFlag(app.AdditionalArguments);
+            foreach (var phone in DeviceRunSettingsProfiles)
+            {
+                foreach (var slot in phone.SingleWindowSlots) slot.AdditionalArguments = RemovePreviewDesktopFlag(slot.AdditionalArguments);
+                foreach (var app in phone.SingleWindowAppProfiles) app.AdditionalArguments = RemovePreviewDesktopFlag(app.AdditionalArguments);
+            }
+            DesktopPreviewMigrated = true;
+        }
 
         public static AppSettings CreateDefault()
         {
             return new AppSettings
             {
+                DesktopPreviewMigrated = true,
                 SchemaVersion = CurrentSchemaVersion,
                 Language = AppLanguage.Auto,
                 Theme = AppTheme.Auto,
@@ -61,6 +89,7 @@ namespace DexManager.Models
                     new List<DeviceWirelessConnectionProfile>(),
                 RecentCustomResolutions =
                     new List<RecentCustomResolutionSettings>(),
+                ScrcpyWindowPositions = new List<ScrcpyWindowPosition>(),
                 Paths = new PathSettings
                 {
                     AdbPath = string.Empty,
@@ -164,6 +193,11 @@ namespace DexManager.Models
             if (Scrcpy == null) Scrcpy = defaults.Scrcpy;
             if (Timing == null) Timing = defaults.Timing;
             if (Features == null) Features = defaults.Features;
+            if (ScrcpyWindowPositions == null)
+                ScrcpyWindowPositions = new List<ScrcpyWindowPosition>();
+            ScrcpyWindowPositions.RemoveAll(position => position == null ||
+                string.IsNullOrWhiteSpace(position.DeviceIdentity) ||
+                position.Mode < 0 || position.Mode > 4);
             if (KeyMappings == null) KeyMappings = defaults.KeyMappings;
             if (KeyMappings.AppKeyProfiles == null)
             {
@@ -202,6 +236,9 @@ namespace DexManager.Models
                     SingleWindowSlots.Count + 1));
             }
             var oldSchemaVersion = SchemaVersion;
+            if (oldSchemaVersion <= 0 && (DeviceRunSettingsProfiles.Count > 0 ||
+                DeviceWirelessConnectionProfiles.Count > 0 || SingleWindowAppProfiles.Count > 0))
+                oldSchemaVersion = defaults.SchemaVersion;
             if(oldSchemaVersion==33) Features.AutoSaveSessionLogs=true; // Preserve previous private-test logging.
             if (SchemaVersion <= 0) SchemaVersion = defaults.SchemaVersion;
 
@@ -485,12 +522,13 @@ namespace DexManager.Models
             NormalizeRecentCustomResolutions();
             NormalizeDeviceRunSettingsProfiles(defaults);
             NormalizeDeviceWirelessConnectionProfiles(defaults);
-            FrameRateRules.Normalize(Scrcpy);
+            MigrateDesktopPreview();
+            FrameRateRules.Normalize(Scrcpy, VirtualDisplay.ActivationMode == DexDisplayMode.Native);
             foreach (var slot in SingleWindowSlots) FrameRateRules.Normalize(slot);
             foreach (var profile in SingleWindowAppProfiles) FrameRateRules.Normalize(profile);
             foreach (var device in DeviceRunSettingsProfiles)
             {
-                FrameRateRules.Normalize(device.Scrcpy);
+                FrameRateRules.Normalize(device.Scrcpy, device.VirtualDisplay.ActivationMode == DexDisplayMode.Native);
                 foreach (var slot in device.SingleWindowSlots) FrameRateRules.Normalize(slot);
                 foreach (var profile in device.SingleWindowAppProfiles) FrameRateRules.Normalize(profile);
             }

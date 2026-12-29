@@ -17,6 +17,7 @@ namespace DexManager.Services
         private readonly AppSettings _appSettings;
         private readonly NativeMethods.LowLevelKeyboardProc _callback;
         private readonly HashSet<Keys> _heldKeys = new HashSet<Keys>();
+        private readonly HashSet<Keys> _consumedKeys = new HashSet<Keys>();
         private IntPtr _hookHandle;
         private bool _captureRegistered;
         private bool _exitRegistered;
@@ -107,6 +108,7 @@ namespace DexManager.Services
                 _hookHandle = IntPtr.Zero;
             }
             _heldKeys.Clear();
+            _consumedKeys.Clear();
         }
 
         private void ApplyConfiguration(bool useLowLevel)
@@ -389,6 +391,11 @@ namespace DexManager.Services
                     lParam);
 
             var key = (Keys)data.VirtualKey;
+            if (_consumedKeys.Contains(key))
+            {
+                if (keyUp) { _consumedKeys.Remove(key); _heldKeys.Remove(key); }
+                return new IntPtr(1);
+            }
             var isConfiguredKey = key == _captureShortcut.Key ||
                 key == _exitShortcut.Key;
             if (isConfiguredKey)
@@ -402,6 +409,7 @@ namespace DexManager.Services
                     var state = ModifierState.Read();
                     if (_exitShortcut.Matches(key, state))
                     {
+                        _consumedKeys.Add(key);
                         RaiseExit();
                         return new IntPtr(1);
                     }
@@ -412,6 +420,7 @@ namespace DexManager.Services
                             CaptureContextActive();
                         if (contextActive)
                         {
+                            _consumedKeys.Add(key);
                             RaiseCapture();
                             return new IntPtr(1);
                         }

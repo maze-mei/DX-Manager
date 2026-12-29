@@ -97,7 +97,8 @@ namespace DexManager.Forms
             foreach (var field in new Control[] { _resolutionBox, _maxFpsBox, _dpiBox, _bitRateBox, _widthBox, _heightBox, _startAppBox }) field.Font = UiFonts.Pixels(14F);
             foreach (var label in new[] { _resolutionLabel, _dpiLabel, _bitRateLabel, _maxFpsLabel, _widthLabel, _heightLabel }) label.Font = UiFonts.Pixels(13F);
             _headerDevices = new ThemedSelectControl { AccessibleName = LocalizationService.Get("Main.ConnectedDevices") };
-            _headerDevices.CenterSelectedText = true;
+            _headerDevices.HeaderMode = true; _headerDevices.Font=UiFonts.Pixels(28F,true);
+
             _resolutionBox.SelectionChangeCommitted += ResolutionDialogSelectionCommitted;
             _resolutionBox.CenterSelectedText = true;
             _resolutionBox.CenterInWholeField = true;
@@ -118,7 +119,7 @@ namespace DexManager.Forms
             _transportUsbIcon = new SymbolView { Symbol = UiSymbol.Usb, ForeColor = _theme.TextSecondary };
             _transportWifiIcon = new SymbolView { Symbol = UiSymbol.Wifi, ForeColor = _theme.TextSecondary, Visible = false };
             _transportSurface.Controls.AddRange(new Control[] { _transportBadge, _transportUsbIcon, _transportWifiIcon });
-            _headerRefreshButton = new ThemedButton { Symbol = UiSymbol.Refresh, Text = string.Empty,
+            _headerRefreshButton = new ThemedButton { IconOnly=true, Symbol = UiSymbol.Refresh, Text = string.Empty,
                 AccessibleName = LocalizationService.Get("Desktop.Refresh") };
             // Refresh only the projection; the existing monitor owns connection commands.
             _headerRefreshButton.Click += delegate { _deviceMonitor.RequestRefresh(); };
@@ -185,6 +186,7 @@ namespace DexManager.Forms
             _sidebar.Controls.Add(_helpSidebarButton);
             foreach (var button in new[] { _dexModeButton, _singleModeButton1, _singleModeButton2, _singleModeButton3, _settingsSidebarButton, _helpSidebarButton }) button.Font = UiFonts.Pixels(14F);
             _helpSidebarButton.Font = UiFonts.Pixels(LocalizationService.IsKorean ? 14F : 13F);
+            InitializePhonePanel();
             RememberDesktopFonts(this);
             _desktopLayoutReady = true;
             Resize += delegate { LayoutDesktopContent(); };
@@ -223,19 +225,20 @@ namespace DexManager.Forms
             Place(_statusCard, 28, 40, width, 214);
             Place(_displayCard, 28, 274, cardWidth, 258);
             Place(_optionsCard, paired ? 28 + cardWidth + 18 : 28, paired ? 274 : 550, optionsWidth, 258);
-            Place(_appCard, 28, paired ? 550 : 826, width, _additionalArgumentsBox.Visible ? 238 : 190);
-            _desktopContent.AutoScrollMinSize = new Size(0, DesktopPixels(_additionalArgumentsBox.Visible ? 816 : 0));
+            Place(_appCard, 28, paired ? 550 : 826, width, _additionalArgumentsBox.Visible ? 275 : 190);
+            _desktopContent.AutoScrollMinSize = new Size(0, DesktopPixels(_additionalArgumentsBox.Visible ? 850 : 0));
             var artSize = width < 650 ? 112 : 166;
             Place(_phoneArt, 28, 24, artSize, artSize);
             var headerX = artSize + 64;
-            Place(_pageTitle, headerX, 40, width - headerX - 24, 38);
+            Place(_pageTitle, headerX+10, 38, width - headerX - 65, 38);
             LayoutHeaderConnection(width, headerX);
             Place(_indicatorDot, headerX, 142, 26, 26);
             Place(_indicatorStatus, headerX + 36, 140, Math.Max(80, width - 170 - 28 - 16 - headerX - 36), 30);
+            LayoutPhonePanel(width,headerX);
             Place(_indicatorDetail, headerX, 180, Math.Max(80, width - headerX - 230), 20);
-            Place(_startButton, width - 198, 128, 170, 56);
+            Place(_startButton, width - 198, 134, 170, 56);
             _stopButton.Bounds = _startButton.Bounds;
-            Place(_applySettingsLink, width - 198, 187, 170, 20);
+            Place(_applySettingsLink, width - 198, 192, 170, 20);
             _displaySettingsTitle.AutoSize=false;_optionsTitle.AutoSize=false;_startAppLabel.AutoSize=false;
             Place(_displaySettingsTitle, 74, 25, cardWidth - 98, 38);
             _displaySettingsTitle.TextAlign=ContentAlignment.MiddleLeft;_displaySubtitle.Visible=false;
@@ -253,10 +256,10 @@ namespace DexManager.Forms
             Place(_useHidMouseBox, 24, 190, optionWidth, 40);
             Place(_forceStopAppBox, 36 + optionWidth, 96, optionWidth, 40);
             Place(_flexDisplayBox, 36 + optionWidth, 143, optionWidth, 40);
-            Place(_stayAwakeBox, 36 + optionWidth, _selectedMode == 0 ? 143 : 190, optionWidth, 40);
+            Place(_stayAwakeBox, 36 + optionWidth, _selectedMode == 0 && !_mirrorMode ? 143 : 190, optionWidth, 40);
             LayoutStartAppControls(_selectedMode != 0);
             Place(_advancedToggle, 28, 132, 170, 28);
-            Place(_additionalArgumentsBox, 24, 168, width - 48, 40);
+            Place(_additionalArgumentsBox, 24, 216, width - 48, 40);
             LayoutSidebarNavigation();
             _desktopContent.ResumeLayout();
             PositionAppNotice();
@@ -273,9 +276,13 @@ namespace DexManager.Forms
                 _transportBadge.Font, Size.Empty, TextFormatFlags.NoPadding).Width / DesktopScale);
             var badgeWidth = Math.Max(78, labelLeft + textWidth + 14);
             var deviceWidth = Math.Min(230, width - headerX - badgeWidth - 70);
-            Place(_headerDevices, headerX, 90, deviceWidth, 38);
+            _transportSurface.Visible=false;
+            _pageTitle.Visible = _headerDevices.SelectedIndex<0;
+            _headerDevices.Visible = !_pageTitle.Visible;
+            deviceWidth=PanelWidth(width,headerX)-22;
+            Place(_headerDevices,headerX,31,deviceWidth,52);
             Place(_transportSurface, headerX + deviceWidth + 10, 90, badgeWidth, 40);
-            Place(_headerRefreshButton, headerX + deviceWidth + badgeWidth + 20, 90, 40, 40);
+            Place(_headerRefreshButton, headerX + deviceWidth + 5, 36, 40, 40);
             Place(_transportUsbIcon, 10, 10, 20, 20);
             Place(_transportWifiIcon, both ? 36 : 10, 10, 20, 20);
             Place(_transportBadge, labelLeft, 1, badgeWidth - labelLeft - 10, 38);

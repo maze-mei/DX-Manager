@@ -58,6 +58,16 @@ namespace DexManager.Services
             }
 
             item.StartedUtc = DateTime.UtcNow;
+            if (item.QueuedFileSize.HasValue)
+            {
+                var source = new FileInfo(item.Request.LocalPath);
+                if (!source.Exists || source.Length != item.QueuedFileSize.Value ||
+                    source.LastWriteTimeUtc != item.QueuedFileTime)
+                {
+                    CompleteFailed(item, LocalizationService.Get("FileTransfer.SourceChanged"));
+                    return;
+                }
+            }
             if (Directory.Exists(item.Request.LocalPath))
             {
                 ProcessDirectory(item);
@@ -214,6 +224,13 @@ namespace DexManager.Services
             item.RenameCompleted = false;
             Publish(item, FileTransferStage.Transferring, -1, string.Empty);
 
+            var source = new FileInfo(entry.LocalPath);
+            if (!source.Exists || source.Length != entry.FileSize ||
+                source.LastWriteTimeUtc != entry.LastWriteTimeUtc)
+            {
+                error = LocalizationService.Get("FileTransfer.SourceChanged");
+                return false;
+            }
             var pushResult = RunAdbPush(item);
             if (item.IsCanceled)
             {
@@ -229,6 +246,13 @@ namespace DexManager.Services
                 return false;
             }
 
+            source.Refresh();
+            if (!source.Exists || source.Length != entry.FileSize ||
+                source.LastWriteTimeUtc != entry.LastWriteTimeUtc)
+            {
+                error = LocalizationService.Get("FileTransfer.SourceChanged");
+                return false;
+            }
             Publish(item, FileTransferStage.Finalizing, -1, string.Empty);
             if (intoStagingDirectory)
             {

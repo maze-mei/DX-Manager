@@ -16,6 +16,7 @@ namespace DexManager.Services
         private readonly DeviceRuntimeSessionRegistry _runtimeSessions;
         private readonly string _baseDirectory;
         private readonly object _sync = new object();
+        private readonly object _refreshDemandSync = new object();
         private NativeDexProcessController _active;
         private VirtualDisplayLease _lease;
         private int _wakeWaitRevision;
@@ -32,6 +33,15 @@ namespace DexManager.Services
 
         public event Action<string> SessionEnded;
         public event Action DisplayReleased;
+        internal event Action ControlLost;
+        internal event Action ControlAttached;
+        private void NotifyControlLost() { var handler=ControlLost;if(handler!=null)handler(); }
+        public Func<bool> HighRefreshRequested { get; set; }
+        internal Action BeforeDisplayCreation { get; set; }
+        internal const string SamsungBrowser = "com.sec.android.app.sbrowser";
+        internal Func<bool> BrowserInSingleWindow { get; set; }
+        internal Action AfterDisplayCreation { get; set; }
+        public bool HasHighRefreshDemand { get { var demand=HighRefreshRequested;return demand!=null&&demand(); } }
 
         private void NotifyDisplayReleased() { var handler=DisplayReleased;if(handler!=null)handler(); }
 
@@ -45,7 +55,7 @@ namespace DexManager.Services
         public VirtualDisplayLease RetainedLease { get { lock(_sync)return _lease; } }
         private int _forwardPort;
         private string _forwardSerial;
-        public bool HasActiveControl { get { lock(_sync)return _active!=null&&!_active.Completion.IsCompleted; } }
+        public bool HasActiveControl { get { lock(_sync)return _active!=null&&!_active.StopRequested&&!_active.Completion.IsCompleted; } }
         public bool HasRetainedDisplay { get { var lease=RetainedLease;return lease!=null&&lease.NativeStartRequested; } }
         public void SetViewerState(bool active,bool powerRequested) {
             lock(_sync) {
@@ -53,6 +63,28 @@ namespace DexManager.Services
                 _lease.NativeViewerActive=active&&_active!=null&&!_active.Completion.IsCompleted;
                 if(_active!=null)_active.SetViewer(_lease.NativeViewerActive,powerRequested);
             }
+        }
+        public System.Threading.Tasks.Task RefreshHighRefreshDemandAsync() {
+            NativeDexProcessController expected;lock(_sync)expected=_active;
+            if(expected==null)return System.Threading.Tasks.Task.FromResult(false);
+            return System.Threading.Tasks.Task.Run(delegate {
+                lock(_refreshDemandSync){
+                    var high=HasHighRefreshDemand;
+                    lock(_sync)if(ReferenceEquals(_active,expected))expected.SetHighRefresh(high);
+                }
+            });
+        }
+        public void RequireHighRefresh(Func<bool> canceled=null, bool requireLiveWindow=false) {
+            System.Threading.Tasks.Task<bool> request;
+            lock(_refreshDemandSync){
+                NativeDexProcessController process;lock(_sync)process=_active;
+                if(requireLiveWindow&&!HasHighRefreshDemand)throw new OperationCanceledException();
+                if(process==null||process.StopRequested||!process.SupportsHighRefresh)throw new InvalidOperationException(LocalizationService.Get("Error.Native.Fps120Unsupported"));
+                request=process.SetHighRefresh(true);
+            }
+            var clock=System.Diagnostics.Stopwatch.StartNew();
+            while(!request.IsCompleted&&clock.ElapsedMilliseconds<4000){if(canceled!=null&&canceled())throw new OperationCanceledException();System.Threading.Thread.Sleep(20);}
+            if(!request.IsCompleted||!request.GetAwaiter().GetResult())throw new InvalidOperationException(LocalizationService.Get("Error.Native.Fps120Unsupported"));
         }
         public bool HasPendingForSerial(string serial) {
             lock(_sync) {
@@ -75,13 +107,13 @@ namespace DexManager.Services
         public void Suspend() {
             NativeDexProcessController process;
             lock(_sync){process=_active;_active=null;if(_lease!=null)_lease.NativeViewerActive=false;}
-            if(process!=null)process.Dispose();
+            if(process!=null){NotifyControlLost();process.Dispose();}
             ReleaseForward();
             Trace("control-detached",RetainedLease,"hadControl="+(process!=null));
             if(process!=null&&HasRetainedDisplay)_log.Progress(LocalizationService.Get("Log.Native.ReconnectGrace"));
         }
         public VirtualDisplayLease Start(string serial,VirtualDisplaySettings settings,Func<bool> canceled,
-            bool stayAwake=false,bool restoreStayAwake=true,bool resumeOnly=false) {
+            bool stayAwake=false,bool restoreStayAwake=true,bool resumeOnly=false,bool prepareBrowser=false) {
             if(canceled!=null&&canceled())throw new OperationCanceledException();
             var identity=_runtimeSessions.ResolveIdentity(serial);
             _log.Diagnostic("NativeDeX","Start requested; serial="+serial+"; identity="+identity+
@@ -122,6 +154,9 @@ namespace DexManager.Services
                 if(wasRequested)NotifyDisplayReleased();
             }
             if(resumeOnly)return null;
+            var prepare = BeforeDisplayCreation;
+            if (prepare != null) prepare();
+            try {
             WaitForPhoneAwake(serial,identity,canceled);
             _log.Progress(LocalizationService.Format("Log.Native.Creating",settings.Width,settings.Height,settings.Dpi));
             var lease=new VirtualDisplayLease {IsNativeDex=true,Serial=serial,NativeDeviceIdentity=identity,
@@ -147,9 +182,12 @@ namespace DexManager.Services
                 lease.NativeRemoteJar=EnsureHelper(serial);WriteJournal(lease);
                 if(canceled!=null&&canceled())throw new OperationCanceledException();
                 lease.NativeStartRequested=true;WriteJournal(lease);lock(_sync)_lease=lease;
+                var stopBrowser=prepareBrowser && (BrowserInSingleWindow==null || !BrowserInSingleWindow());
+                Trace("startup-browser",lease,"stopBeforeActivation="+stopBrowser);
                 var command=Command(lease.NativeRemoteJar,"launch",lease.NativeSessionToken)+" "+settings.Width+" "+settings.Height+" "+settings.Dpi+" "+delay+
                     " "+(lease.NativeCompanionConfigured?"companion":"basic")+" "+(lease.NativeRestoreStayAwake?"1":"0")+" "+powerOriginal+" "+(lease.NativeCompanionPolicyEnabled?"1":"0")+
-                    " "+(lease.NativeKeepBluetoothAudioOnStart?"1":"0")+(lease.NativeInitialMetricsPrepared?" 1":"");
+                    " "+(lease.NativeKeepBluetoothAudioOnStart?"1":"0")+(lease.NativeInitialMetricsPrepared?" 1":stopBrowser?" 0":"")+
+                    (stopBrowser?" 1":"");
                 var launched=_adb.ShellForSerial(serial,command,false,18000);
                 Trace("launch-result",lease,"success="+launched.IsSuccess+"; exitCode="+launched.ExitCode+
                     "; timedOut="+launched.TimedOut+"; elapsedMs="+launched.Duration.TotalMilliseconds+"; stderr="+launched.StandardError);
@@ -157,6 +195,7 @@ namespace DexManager.Services
                     throw new IOException("The detached Android native owner did not launch. Check the native helper log.");
                 return Attach(lease,serial,canceled);
             }catch(Exception error){if(!lease.NativeStartRequested)ClearCompanionBinding(lease,serial);Trace("start-exception",lease,error.GetType().Name+": "+error.Message);error.Data[VirtualDisplayService.RetainedLeaseDataKey]=lease;throw;}
+            } finally { var completed = AfterDisplayCreation; if (completed != null) completed(); }
         }
         // Cancel only a pre-creation wait. Existing retained displays and control connections are unaffected.
         public void CancelPendingStart(string serial=null) {
@@ -208,8 +247,15 @@ namespace DexManager.Services
                 if(previous!=null)previous.Dispose();
                 if(previousPort!=port||previousSerial!=serial)RemoveForward(previousSerial,previousPort);
                 _log.Progress(LocalizationService.Format(lease.NativeResumed?"Log.Native.Reattached":"Log.Native.Ready",lease.DisplayId,ready.Width,ready.Height,ready.Dpi));
+                if(previous!=null)NotifyControlLost();
+                var attached=ControlAttached;if(attached!=null)attached();
+                if(HasHighRefreshDemand)RefreshHighRefreshDemandAsync();
                 process.Completion.ContinueWith(delegate {
-                    lock(_sync){if(!ReferenceEquals(_active,process)||process.StopRequested)return;}
+                    lock(_sync){
+                        if(!ReferenceEquals(_active,process))return;
+                        NotifyControlLost();
+                    }
+                    if(process.StopRequested)return;
                     var handler=SessionEnded;if(handler!=null)handler(lease.NativeSessionToken);
                 },System.Threading.Tasks.TaskScheduler.Default);
                 return lease;
@@ -220,7 +266,8 @@ namespace DexManager.Services
                     // ATTACH may already have advanced the phone's owner epoch. The old socket can no
                     // longer be considered healthy if publishing the replacement failed afterwards.
                     if(previous!=null)previous.Dispose();
-                    lock(_sync){if(ReferenceEquals(_active,previous))_active=null;}
+                    lock(_sync){if(ReferenceEquals(_active,previous)||ReferenceEquals(_active,process))_active=null;}
+                    NotifyControlLost();
                     RemoveForward(previousSerial,previousPort);
                     _forwardPort=0;_forwardSerial=null;
                 }
@@ -327,6 +374,7 @@ namespace DexManager.Services
             {
                 if (_lease != null && _lease.NativeSessionToken == lease.NativeSessionToken) process = _active;
             }
+            if(process!=null){process.RequestStop();NotifyControlLost();}
             bool clean = process != null && process.WaitStopped(12000);
             Trace("stop-control-result",lease,"confirmed="+clean+"; elapsedMs="+stopWatch.ElapsedMilliseconds);
             var serial = recoverySerial ?? lease.Serial;
@@ -396,6 +444,12 @@ namespace DexManager.Services
             return _adb.IsAuthorizedDeviceConnected(serial);
         }
 
+        internal string EnsurePhoneHelper(string serial) { return EnsureHelper(serial); }
+        internal bool IsSamePhone(string first, string second)
+        {
+            return !string.IsNullOrWhiteSpace(first) && !string.IsNullOrWhiteSpace(second) &&
+                string.Equals(_runtimeSessions.ResolveIdentity(first), _runtimeSessions.ResolveIdentity(second), StringComparison.OrdinalIgnoreCase);
+        }
         private string EnsureHelper(string serial)
         {
             var path = Path.Combine(_baseDirectory, "tools", "native-dex", "dxm-native-dex.jar");

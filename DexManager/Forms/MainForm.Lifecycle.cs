@@ -237,6 +237,7 @@ namespace DexManager.Forms
             }
 
             _exitInProgress = true;
+            StopSensors();
             _allowExit = true;
             RequestAllRuntimeShutdown();
             TryCleanup(
@@ -282,6 +283,9 @@ namespace DexManager.Forms
             if (_systemShutdownInProgress) return;
 
             _systemShutdownInProgress = true;
+            // Freeze producers before sensor / mirror teardown can run callbacks.
+            _adbService.BlockNewProcessesForWindowsShutdown();
+            _deviceMonitor.RequestShutdown();
             _logService.Diagnostic("Shutdown","Windows shutdown requested; existing-channel cleanup only, no new ADB process.");
             _exitInProgress = true;
             _allowExit = true;
@@ -292,17 +296,13 @@ namespace DexManager.Forms
             BeginPhoneScreenWakeSuppression();
             _phoneScreenWakeTimer.Stop();
 
-            // Freeze process creation first. The Companion command below uses
-            // an existing socket and therefore remains available without ADB.
-            _adbService.BlockNewProcessesForWindowsShutdown();
-
-            // The only device operation allowed during Windows shutdown is a
-            // write to the already-open Companion socket. Starting adb.exe at
-            // this point can surface native application-error dialogs while
-            // Windows is tearing down the desktop session.
             foreach (var target in cleanupTargets)
             {
-                if (target.NativeDex != null) target.NativeDex.SignalNativeStopWithoutAdb();
+                if (target.NativeDex != null)
+                {
+                    try { target.NativeDex.SignalNativeStopWithoutAdb(); }
+                    catch (ObjectDisposedException) { } // Transport ended while Windows was closing.
+                }
                 var sent = target.Guardian != null &&
                     target.Guardian.TrySendWindowsShutdown(
                         target.RemoveOverlay,
@@ -316,10 +316,8 @@ namespace DexManager.Forms
                           "a verified DX Companion session was not connected."));
             }
 
+            StopSensors();
             RequestAllRuntimeShutdown(true);
-            TryCleanup(
-                "device monitor shutdown request",
-                _deviceMonitor.RequestShutdown);
             StopAllInteractiveContextsForWindowsShutdown();
             // This only serializes values already held in memory and never
             // starts ADB, so it is safe after process creation is blocked.
@@ -328,6 +326,7 @@ namespace DexManager.Forms
 
         private void TrySavePendingRunSettingsForSystemShutdown()
         {
+            if (_mirrorMode) { if (_mirrorDirty) SaveCurrentModeBeforeSwitch(); return; }
             if (_selectedMode < 0 ||
                 _selectedMode >= _modeSettingsDirty.Length ||
                 !_modeSettingsDirty[_selectedMode])
@@ -476,6 +475,7 @@ namespace DexManager.Forms
 
         private void UpdateRunningState()
         {
+            ApplyFrameRateScreenOffPolicy();
             var running = IsSelectedModeRunning();
             _scrcpyStatusValue.Text = running
                 ? LocalizationService.Get("Status.Running")
@@ -495,6 +495,13 @@ namespace DexManager.Forms
                     Color.Firebrick,
                     LocalizationService.Get("Status.Error"),
                     _connectionError);
+                return;
+            }
+            if (_mirrorMode)
+            {
+                var message = running ? LocalText("미러링 실행 중", "Mirroring") :
+                    _startButton.Enabled ? LocalText("미러링 준비됨", "Ready to mirror") : LocalText("연결 대기 중", "Waiting for device");
+                SetConnectionIndicator(running ? Color.ForestGreen : _theme.Accent, message, message);
                 return;
             }
             if (running && _selectedMode == 0)

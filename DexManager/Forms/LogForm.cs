@@ -13,6 +13,7 @@ namespace DexManager.Forms
         private readonly RichTextBox _logTextBox;
         private readonly Panel _toolbar;
         private readonly Button _saveButton;
+        private readonly UiCheckBox _appSwitches;
         private string _lastDisplayedMessage,_lastDisplayedLevel;
         private LogEntryKind _lastDisplayedKind;
         private sealed class ColorSpan { public int Start,Length; public LogEventArgs Entry; }
@@ -73,7 +74,12 @@ namespace DexManager.Forms
             _logTextBox.BorderStyle = BorderStyle.None;
             _logSurface.Controls.Add(_logTextBox);
             ThemedScrollBar.Attach(_logTextBox);
-            Controls.AddRange(new Control[] { _logSurface, _heading, _description, _footer });
+            _appSwitches = new UiCheckBox {
+                Text = LocalizationService.Get("Log.AppSwitches"), AutoSize = true,
+                BackColor = Color.Transparent, Checked = logService.LogAppSwitches
+            };
+            _appSwitches.CheckedChanged += delegate { _logService.LogAppSwitches = _appSwitches.Checked; };
+            Controls.AddRange(new Control[] { _logSurface, _heading, _description, _footer, _appSwitches });
             Resize += delegate { LayoutLog(); };
             LayoutLog();
             Controls.Add(_toolbar);
@@ -217,7 +223,11 @@ namespace DexManager.Forms
             _description.Bounds = new Rectangle((int)(22*s), (int)(57*s), Math.Max(100,_toolbar.Left-(int)(38*s)), (int)(24*s));
             _description.TextAlign = ContentAlignment.BottomLeft;
             _logSurface.Bounds = new Rectangle((int)(22*s), (int)(90*s), ClientSize.Width - (int)(44*s), ClientSize.Height - (int)(134*s));
-            _footer.Bounds = new Rectangle((int)(22*s), ClientSize.Height - (int)(34*s), ClientSize.Width - (int)(44*s), (int)(24*s));
+            var size = _appSwitches.GetPreferredSize(Size.Empty);
+            _appSwitches.Location = new Point(ClientSize.Width - (int)(24*s) - size.Width,
+                ClientSize.Height - (int)(22*s) - size.Height / 2);
+            _footer.AutoEllipsis = true;
+            _footer.Bounds = new Rectangle((int)(22*s), ClientSize.Height - (int)(34*s), Math.Max(1,_appSwitches.Left - (int)(36*s)), (int)(24*s));
         }
         public void ApplyCurrentTheme()
         {
@@ -227,6 +237,7 @@ namespace DexManager.Forms
             _heading.ForeColor = theme.TextPrimary;
             _description.ForeColor = theme.TextTertiary;
             _footer.ForeColor = theme.TextTertiary;
+            _appSwitches.ForeColor = theme.TextPrimary;
             _logSurface.FillColor = theme.CardBackground;
             _logSurface.BorderColor = theme.CardBorder;
             _saveButton.BackColor = theme.CardSoft;

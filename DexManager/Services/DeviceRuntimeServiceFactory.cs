@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using DexManager.Models;
 using DexManager.Utils;
 
@@ -91,13 +92,28 @@ namespace DexManager.Services
                 _launchCoordinator,
                 scrcpy.RuntimeInfo,
                 _logService);
-            Func<bool> canTurnScreenOff = () => !scrcpy.RequiresPhoneScreenOn && !singleWindows.RequiresPhoneScreenOn;
+            var windowPositions = new ScrcpyWindowPositionService(
+                _settings, _settingsService, _runtimeSessions, _logService);
+            scrcpy.WindowPositions = windowPositions;
+            singleWindows.WindowPositions = windowPositions;
+            Func<bool> canTurnScreenOff = () => !scrcpy.RequiresPhoneScreenOn && !singleWindows.RequiresPhoneScreenOn &&
+                (scrcpy.PhoneDisplayPolicy == null || !scrcpy.PhoneDisplayPolicy.SuppressAutomaticScreenOff);
             scrcpy.CanTurnPhoneScreenOff = canTurnScreenOff;
             singleWindows.CanTurnPhoneScreenOff = canTurnScreenOff;
             screenOff.CanTurnPhoneScreenOff = canTurnScreenOff;
             var virtualDisplay = new VirtualDisplayService(
                 _adbService,
                 _logService);
+            var nativeDex = new NativeDexSessionService(_adbService, _logService, _runtimeSessions);
+            var phoneDisplay = new PhoneDisplayPolicyService(_adbService, nativeDex, scrcpy, singleWindows, _logService);
+            scrcpy.PhoneDisplayPolicy = phoneDisplay;
+            singleWindows.PhoneDisplayPolicy = phoneDisplay;
+            screenOff.PhoneDisplayPolicy = phoneDisplay;
+            nativeDex.BeforeDisplayCreation = phoneDisplay.BeforeNativeCreation;
+            nativeDex.BrowserInSingleWindow = () => singleWindows.IsStartPackageRunning(NativeDexSessionService.SamsungBrowser);
+            nativeDex.AfterDisplayCreation = phoneDisplay.AfterNativeCreation;
+            nativeDex.HighRefreshRequested = () => scrcpy.GetPhoneDisplaySessions().Any(s => s.HighRefresh) ||
+                singleWindows.GetPhoneDisplaySessions().Any(s => s.HighRefresh);
             var dex = new DexOrchestrator(
                 _adbService,
                 virtualDisplay,
@@ -107,7 +123,15 @@ namespace DexManager.Services
                 _logService,
                 _settings,
                 _runtimeSessions,
-                new NativeDexSessionService(_adbService, _logService, _runtimeSessions));
+                nativeDex);
+            scrcpy.RunningChanged += delegate { nativeDex.RefreshHighRefreshDemandAsync(); };
+            singleWindows.RunningChanged += delegate { nativeDex.RefreshHighRefreshDemandAsync(); };
+            scrcpy.RunningChanged += delegate { phoneDisplay.SessionsChanged(); };
+            singleWindows.RunningChanged += delegate { phoneDisplay.SessionsChanged(); };
+            nativeDex.DisplayReleased += phoneDisplay.SessionsChanged;
+            nativeDex.ControlLost += phoneDisplay.ControlLost;
+            nativeDex.ControlAttached += phoneDisplay.ControlAttached;
+            nativeDex.SessionEnded += delegate { phoneDisplay.SessionsChanged(); };
             var services = new DeviceRuntimeServiceSet(
                 fileTransfers,
                 phoneTransfers,
@@ -117,6 +141,7 @@ namespace DexManager.Services
                 screenOff,
                 virtualDisplay,
                 dex);
+            services.PhoneDisplayPolicy = phoneDisplay;
             lock (_sync) _created.Add(services.InstanceId, services);
             return services;
         }

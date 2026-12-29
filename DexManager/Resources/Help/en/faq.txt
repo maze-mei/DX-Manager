@@ -1,7 +1,7 @@
 DX Manager Frequently Asked Questions
 
-Windows v3.0.1
-Covers Native DeX,30-second grace,experimental 120 FPS and optional AI detection. Some pictures show the earlier UI.
+Windows v3.5.0
+Covers Native DeX, a 30-second reconnect window, experimental 120 FPS and optional AI detection. Some pictures show the earlier UI.
 
 English user guide · Korean FAQ
 
@@ -39,6 +39,8 @@ installation and usage details.
 
 
 Q2. Why use Force-stop selected app when launching Samsung Internet automatically?
+
+DX Manager closes Samsung Internet before creating a new Native DeX display to avoid duplicate browser windows, even without a startup app. It skips this extra step when reconnecting to an existing display or when Samsung Internet is already running as the startup app of a single window on that phone.
 
 On some systems, Korean/English input switching may stop working if Samsung
 Internet is already running on the phone and is reopened on the DeX display.
@@ -125,6 +127,9 @@ values, try another data-capable USB cable and another USB port on the PC. A
 charging-oriented or poor-quality cable may be the cause.
 
 Q9. Wireless ADB connection or automatic reconnection fails.
+
+To stop wireless retries, select the phone in Settings → Connection and choose USB. This keeps the saved address.
+To clear the address, choose Reset wireless connection below the encrypted connection option and confirm. DX Manager switches that phone to USB. Android pairing, app profiles and other phones are unchanged.
 
 Check the following in order:
 
@@ -344,12 +349,13 @@ Native uses the phone’s Samsung DeX environment and is the fresh default. Simu
 
 Starting Native DeX automatically removes simulated secondary displays configured on the phone. Virtual displays created by scrcpy remain available.
 
-Q26. Does selecting120 FPS change my saved DeX mode?
+Q26. Does selecting 120 FPS change my saved DeX mode?
 
-Accepting the switch uses simulated display for that launch only. Starting at 30 or 60 FPS uses the saved DeX mode.
+No. Your selected DeX mode stays the same.
 
-Enable Automatically use simulated display for 120 FPS under Settings → Connection → Native DeX to skip the mode-switch notice. The 120 FPS usage warning still appears on each launch.
-120 FPS turns off Turn phone screen off. Selecting 30 or 60 FPS restores your previous choice. Single windows on the same phone are limited to 60 FPS while Native DeX is running or waiting to reconnect.
+At 120 FPS, Turn phone screen off covers the phone with a black screen in Native DeX. Simulated displays and standalone windows need the phone screen on at 120 FPS.
+
+Native DeX and single windows on the same phone share the 120 Hz setting.
 
 Q27. How do I enable automatic Enter rules for AI apps?
 
@@ -388,3 +394,7 @@ Closing the window moves DX Manager to the system tray. Double-click the tray ic
 Q34. Can I use DX Manager offline?
 
 The extracted portable app can connect over USB without internet access. Wi-Fi ADB uses the local network connection between the PC and phone.
+
+Q35. Why does the mouse move in another window while mirroring?
+
+If the mouse moves on the DeX desktop or in another app window while you’re mirroring, turn off HID mouse in the mirroring tab and restart mirroring.

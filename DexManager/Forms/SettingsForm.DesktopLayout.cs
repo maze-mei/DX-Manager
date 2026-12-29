@@ -74,6 +74,8 @@ namespace DexManager.Forms
             _desktopSaveButton.Bounds = new Rectangle(ClientSize.Width - (int)(260*s), (int)(10*s), (int)(112*s), (int)(40*s));
             if (_navigationButtons.Count > 5)
                 _navigationButtons[5].Top = _sidebar.Height - (int)(48*s);
+            if (_navigationButtons.Count > 7)
+                _navigationButtons[7].Top = _sidebar.Height - (int)(90*s);
             foreach(var button in _navigationButtons){button.Width=(int)((pane-8)*s);button.Text=_settingsPaneCompact?string.Empty:(string)button.Tag;}
             if(_settingsPaneToggle!=null)_settingsPaneToggle.Bounds=new Rectangle((int)(4*s),(int)(8*s),(int)(48*s),(int)(36*s));
         }

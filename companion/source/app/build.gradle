@@ -18,7 +18,7 @@ android {
         applicationId "io.github.mazemei.dxdisplaycleanup"
         minSdk 33
         targetSdk 36
-        versionCode 16
+        versionCode 18
         versionName "3.0.0"
     }
 

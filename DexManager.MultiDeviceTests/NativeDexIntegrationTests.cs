@@ -28,7 +28,7 @@ internal static class NativeDexIntegrationTests {
   Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
   root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"native-test-state");Directory.CreateDirectory(root);
   LocalizationService.Apply(AppLanguage.English);NativeStartReadinessTests.Run(Check);TestWakeGate();TestInitialPreparation();TestProtocol();TestSettings();TestBrowserNegotiation();TestResumedStartAppCommands();TestBluetoothStartup();TestRetention();TestRecovery();TestOverlayTransition();TestFailures();TestOptionalCompanion();TestControlOnlyReconnect();TestViewerPolicy();TestIsolation();TestShutdown();TestOrchestrator();TestResumeLaunchFailure();TestMainReconnectPolicy();
-  Console.WriteLine("All native Windows integration tests passed: "+passed);return 0;
+  TestHighRefresh();Console.WriteLine("All native Windows integration tests passed: "+passed);return 0;
  }catch(Exception e){Console.Error.WriteLine(e);return 1;}}
  static VirtualDisplaySettings Metrics(){return new VirtualDisplaySettings{Width=1600,Height=900,Dpi=150};}
  static void TestWakeGate(){
@@ -66,7 +66,7 @@ internal static class NativeDexIntegrationTests {
   using(var f=new Fixture("initial-mode","initial")){
    var settings=Metrics();settings.Dpi=160;
    var lease=f.Native.Start("SERIAL-A",settings,()=>false);
-   Check(lease.NativeInitialMetricsPrepared&&lease.NativeDpi==160,"Trusted shared APK16 negotiates initial native metrics");
+   Check(lease.NativeInitialMetricsPrepared&&lease.NativeDpi==160,"Trusted shared APK18 negotiates initial native metrics");
    var preparations=f.Audit.Split('\n').Count(x=>x.Contains("PREPARE_NATIVE_DENSITY"));
    Check(preparations==1,"Desktop DPI preparation occurs once before fresh creation");
    f.Native.Start("SERIAL-A",settings,()=>false);
@@ -131,13 +131,16 @@ internal static class NativeDexIntegrationTests {
       Interlocked.Increment(ref Attaches);
       if(Mode=="error"){output.WriteLine("DXND1|"+token+"|ERROR|"+Convert.ToBase64String(Encoding.UTF8.GetBytes("Receiver left untouched.")));break;}
       if(Mode=="wrong-ready")output.WriteLine("DXND1|ffffffffffffffffffffffffffffffff|READY|999|1600|900|150|1|2");
-      output.WriteLine("DXND1|"+token+"|READY|73|1600|900|"+(Mode=="initial"?"160":"150")+"|1111|2222");
+       if(Mode=="refresh"||Mode=="refresh-fail")output.WriteLine("DXND1|"+token+"|FEATURES|refresh120-v1");
+       output.WriteLine("DXND1|"+token+"|READY|73|1600|900|"+(Mode=="initial"?"160":"150")+"|1111|2222");
       if(Mode=="early-end")break;
      }else if(a[0]=="CONFIGURE"&&(a.Length==6||a.Length==7||a.Length==8)){
       output.WriteLine("DXND1|"+token+"|CONFIGURED|"+a[2]);break;
      }else if(a[0]=="VIEWER"&&a.Length==4){
       output.WriteLine("DXND1|"+token+"|VIEWER|17");
-     }else if(a[0]=="POLICY"&&a.Length==3){
+      }else if(a[0]=="REFRESH"&&a.Length==4){
+       output.WriteLine("DXND1|"+token+"|REFRESH|"+a[2]+"|"+a[3]+"|"+(Mode=="refresh-fail"?"UNSUPPORTED":(a[3]=="120"?"ON":"OFF")));
+      }else if(a[0]=="POLICY"&&a.Length==3){
       output.WriteLine("DXND1|"+token+"|POLICY|"+a[2]);break;
      }else if(a[0]=="STOP"){
       Interlocked.Increment(ref Stops);if(Mode=="no-ack"||Mode=="recover-fail")break;
@@ -319,8 +322,8 @@ internal static class NativeDexIntegrationTests {
    Check(f.Native.Stop(lease),"Basic mode with power restoration disabled remains stoppable");
   }
  }
- static void TestControlOnlyReconnect(){using(var f=new Fixture("control-only")){
-  var lease=f.Native.Start("SERIAL-A",Metrics(),()=>false,true,true);f.Native.Suspend();
+ static void TestControlOnlyReconnect(){using(var f=new Fixture("control-only","refresh")){
+  var lease=f.Native.Start("SERIAL-A",Metrics(),()=>false,true,true);f.Native.RequireHighRefresh();f.Native.Suspend();
   var settings=AppSettings.CreateDefault();settings.Features.AutoStartDexOnDeviceConnected=false;
   var coordinator=new ScrcpyLaunchCoordinator();using(var transfers=new FileTransferCoordinator(Self,settings,f.Log,f.Registry))using(var scrcpy=new ScrcpyService(Path.Combine(f.Directory,"missing-scrcpy.exe"),1000,f.Runner,f.Adb,coordinator,transfers,f.Log)){
    var store=(SettingsService)Activator.CreateInstance(typeof(SettingsService),BindingFlags.Instance|BindingFlags.NonPublic,null,new object[]{f.Log,f.Directory},null);
@@ -332,6 +335,8 @@ internal static class NativeDexIntegrationTests {
    finally{release.Set();changing.GetAwaiter().GetResult();}
    dex.RestoreNativeControlAsync("SERIAL-A",()=>true).GetAwaiter().GetResult();
    Check(f.Native.HasActiveControl&&!dex.IsRunning&&dex.CurrentSession==null,"Reconnect restores heartbeats without launching a PC window");
+   Check(SpinWait.SpinUntil(()=>f.ControlAudit.Split('\n').Any(x=>x.StartsWith("REFRESH ")&&x.Trim().EndsWith(" 60")),2000),
+       "control-only reconnect without an auto-start reconciles absent high-refresh demand");
    Check(f.Launches==1&&f.Native.RetainedLease.NativeSessionToken==lease.NativeSessionToken,"Control-only reconnect reuses the original Android owner");
    int attaches=f.Attaches;
    var resumed=f.Native.Start("SERIAL-A",Metrics(),()=>false);
@@ -341,9 +346,38 @@ internal static class NativeDexIntegrationTests {
    Check(f.Native.Stop(lease),"A control-only retained session remains explicitly stoppable");
   }
  }}
- static void TestViewerPolicy(){using(var f=new Fixture("viewer-policy")){
+  static void TestHighRefresh(){
+   using(var f=new Fixture("refresh-policy","refresh")){
+    var lease=f.Native.Start("SERIAL-A",Metrics(),()=>false);
+    f.Native.RequireHighRefresh();
+    Check(f.ControlAudit.Contains("REFRESH "+lease.NativeSessionToken+" 1 120"),"Native120 negotiates a versioned request over the existing authenticated channel");
+    for(int i=0;i<8;i++)f.Native.RequireHighRefresh();
+    Check(f.ControlAudit.Split('\n').Count(x=>x.StartsWith("REFRESH "))==1,"repeated120 demand does not repeat phone refresh writes");
+    f.Native.HighRefreshRequested=()=>false;f.Native.Suspend();
+    var resumed=f.Native.Start("SERIAL-A",Metrics(),()=>false);
+    Thread.Sleep(600);
+    Check(!f.ControlAudit.Split('\n').Any(x=>x.StartsWith("REFRESH ")&&x.EndsWith(" 60")),"control-only reconnect preserves a surviving high-refresh policy without a false60 request");
+    f.Native.RequireHighRefresh();Check(resumed.NativeSessionToken==lease.NativeSessionToken,"Native120 resumes over the same owned display token");
+    f.Native.HighRefreshRequested=()=>true;f.Native.RefreshHighRefreshDemandAsync().GetAwaiter().GetResult();
+    f.Native.HighRefreshRequested=()=>false;f.Native.RefreshHighRefreshDemandAsync().GetAwaiter().GetResult();
+    Check(SpinWait.SpinUntil(()=>f.Log.GetSessionEvents().Any(e=>e.Message.Contains("released the phone refresh override")),2000),"last120 request restores the policy while the native viewer stays open");
+    Check(f.Native.Stop(lease),"a high-refresh native owner remains explicitly stoppable");
+   }
+   using(var f=new Fixture("refresh-unsupported","refresh-fail")){
+    var lease=f.Native.Start("SERIAL-A",Metrics(),()=>false);
+    Fails(()=>f.Native.RequireHighRefresh(),"a rejected phone refresh policy fails visibly instead of claiming120");
+    Check(f.Native.Stop(lease),"a rejected refresh request still cleans the owned native display");
+   }
+   using(var f=new Fixture("refresh-older-owner")){
+    var lease=f.Native.Start("SERIAL-A",Metrics(),()=>false);
+    Fails(()=>f.Native.RequireHighRefresh(),"an older owner without refresh capability is rejected for Native120");
+    Check(!f.ControlAudit.Contains("REFRESH "),"older60-FPS owners never receive an unknown refresh command");
+    Check(f.Native.Stop(lease),"older owners keep their normal native cleanup path");
+   }
+  }
+  static void TestViewerPolicy(){using(var f=new Fixture("viewer-policy")){
   var lease=f.Native.Start("SERIAL-A",Metrics(),()=>false,true,true);
-  Check(lease.NativeCompanionPolicyEnabled&&!lease.NativeViewerActive,"Verified code16 enables Companion policy without claiming a viewer is open");
+  Check(lease.NativeCompanionPolicyEnabled&&!lease.NativeViewerActive,"Verified code18 enables Companion policy without claiming a viewer is open");
   f.Native.SetViewerState(true,true);
   Check(SpinWait.SpinUntil(()=>f.ControlAudit.Contains("VIEWER "+lease.NativeSessionToken+" 1 1"),1500)&&lease.NativeViewerActive,"Actual viewer and power demand are sent over the existing control channel");
   f.Native.SetViewerState(false,false);
@@ -455,6 +489,7 @@ internal static class NativeDexIntegrationTests {
    Check(dex.UsesNativeDisplay!=legacy,"Per-phone setting selects the requested backend: "+legacy);
    if(!legacy){Fails(()=>dex.StartAsync("SERIAL-A").GetAwaiter().GetResult(),"Scrcpy launch failure propagates after native startup");Check(f.Journals==0,"A failed initial launch releases its partial native session");Check(!f.Audit.Contains("settings put global overlay"),"Native launch failure does not fall back to legacy creation");}
    else{dex.ShutdownAsync("SERIAL-A").GetAwaiter().GetResult();Check(f.Launches==0,"Legacy cleanup does not require native activation or Companion bridging");Check(f.Audit.Contains("settings delete global overlay_display_devices"),"Legacy overlay cleanup remains present");}
+   if(!legacy)Check(f.Audit.Split('\n').Any(x=>x.Contains("NativeDexServer launch ")&&x.TrimEnd().EndsWith(" 1")&&x.Substring(x.IndexOf("NativeDexServer launch ")).Trim().Split(' ').Length==14),"fresh Native launch requests browser cleanup without a selected app");
    Check(f.Registry.Current.FindByTransportSerial("SERIAL-B").SingleWindows.Count==1,"Other phone's single-window session survives");
   }
  }}
@@ -556,7 +591,7 @@ internal static class NativeDexIntegrationTests {
   if(args[0]=="devices"){Console.WriteLine("List of devices attached\nSERIAL-A\tdevice model:NativeTest\nSERIAL-B\tdevice model:NativeTestB");return 0;}
   if(all.Contains("get-state")){Console.WriteLine("device");return 0;}
   if(all.Contains("dumpsys power")){if(mode=="power-query-fail")return 1;Console.WriteLine("POWER MANAGER (dumpsys power)\n  mWakefulness="+(mode=="sleeping"&&!File.Exists(Path.Combine(dir,"awake.flag"))?"Asleep":"Awake"));return 0;}
-  if(all.Contains("dumpsys package")){Console.WriteLine("versionCode="+(mode=="old-apk"?"3":mode=="policy-code5"?"13":mode=="policy-code6"?"15":"16")+" apkSigningVersion="+(mode=="untrusted-apk"?"1":"2")+"\nandroid.permission.WRITE_SECURE_SETTINGS: granted="+(mode=="no-permission"?"false":"true"));return 0;}
+  if(all.Contains("dumpsys package")){Console.WriteLine("versionCode="+(mode=="old-apk"?"3":mode=="policy-code5"?"13":mode=="policy-code6"?"15":"18")+" apkSigningVersion="+(mode=="untrusted-apk"?"1":"2")+"\nandroid.permission.WRITE_SECURE_SETTINGS: granted="+(mode=="no-permission"?"false":"true"));return 0;}
   if(all.Contains("pm path")){if(mode!="missing-apk")Console.WriteLine("package:/data/app/native-fixture/base.apk");return 0;}
   if(args.Contains("pull")){File.Copy(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"tools","companion","DX-Companion.apk"),args.Last(),true);return 0;}
   if(all.Contains("PREPARE_NATIVE_DENSITY")){Console.WriteLine(mode=="initial-fail"?"Broadcast completed: result=1":"Broadcast completed: result=0, data=\"DXNDPI1|160\"");return 0;}
@@ -603,7 +638,7 @@ internal static class NativeDexIntegrationTests {
   if(all.Contains("forward tcp:0")){Console.WriteLine(Environment.GetEnvironmentVariable("DXM_NATIVE_PORT"));return 0;}
   int server=Array.IndexOf(args,"io.github.mazemei.dxmnativedex.NativeDexServer");
   if(server>=0){string operation=args[server+1],token=args[server+2],state=StatePath(dir,Environment.GetEnvironmentVariable("DXM_NATIVE_ALIAS")=="1"&&serial=="SERIAL-B"?"SERIAL-A":serial);
-   if(operation=="launch"){if(args[server+6]!="30"){Console.Error.WriteLine("Native grace must be fixed30");return 1;}if((args.Length!=server+12&&args.Length!=server+13)||(args[server+11]!="0"&&args[server+11]!="1")){Console.Error.WriteLine("Invalid startup Bluetooth flag contract");return 1;}File.WriteAllText(state,token);Console.WriteLine("DXND1|"+token+"|LAUNCHED|1");return 0;}
+   if(operation=="launch"){if(args[server+6]!="30"){Console.Error.WriteLine("Native grace must be fixed30");return 1;}if(args.Length<server+12||args.Length>server+14||args.Skip(server+11).Any(flag=>flag!="0"&&flag!="1")){Console.Error.WriteLine("Invalid startup flags");return 1;}File.WriteAllText(state,token);Console.WriteLine("DXND1|"+token+"|LAUNCHED|1");return 0;}
    if(operation=="status"){Console.WriteLine("DXND1|"+token+"|PRESENCE|"+(File.Exists(state)&&File.ReadAllText(state)==token?"PRESENT":"ABSENT"));return 0;}
    if(operation=="recover"){if(mode!="recover-fail"&&File.Exists(state)&&File.ReadAllText(state)==token)File.Delete(state);Console.WriteLine("DXND1|"+token+"|RECOVERED|"+(mode=="recover-fail"?"0":"1"));return mode=="recover-fail"?1:0;}
   }

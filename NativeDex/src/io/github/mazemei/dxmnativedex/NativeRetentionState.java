@@ -3,12 +3,16 @@ package io.github.mazemei.dxmnativedex;
 /** Fixed native reconnect grace and explicit stop; the OS may end a process earlier. */
 public final class NativeRetentionState {
     public static final int DISCONNECT_GRACE_SECONDS = 30;
+    private static final String EXPIRED = "Native reconnect grace expired";
+    public boolean expired() { return EXPIRED.equals(stopReason); }
     private int delaySeconds;
     private boolean connected, attachedOnce, viewer, viewerSeen, powerRequested, policyEnabled;
     private long epoch, lastPing, pendingSince, revision;
     private boolean browserEnabled, viewerInEpoch;
     private long pendingBrowserEpoch=-1, handledBrowserEpoch=-1;
-    private String stopReason;
+    private volatile String stopReason;
+    private final Object refreshGate = new Object();
+    private boolean releasePending;
     public NativeRetentionState(int delay, long now) { policy(delay); pendingSince = now; }
     public static int validateDelay(int value) {
         if (value != -1 && value != 0 && value != 30 && value != 60 && value != 300 && value != 600 && value != 1800)
@@ -18,12 +22,21 @@ public final class NativeRetentionState {
     }
     public synchronized void policy(int delay) { int value=validateDelay(delay);if(delaySeconds!=value){delaySeconds=value;revision++;} }
     public synchronized int policy() { return delaySeconds; }
-    public synchronized long attach(long now) { connected = true; attachedOnce = true; viewer=false;viewerInEpoch=false;pendingBrowserEpoch=-1;powerRequested=false;lastPing = now;revision++;return ++epoch; }
+    public long attach(long now) {
+        synchronized(refreshGate) {
+            synchronized(this) {
+                if(stopReason!=null)throw new IllegalStateException("Native owner stopped");
+                connected=true; attachedOnce=true; viewer=false; viewerInEpoch=false; pendingBrowserEpoch=-1;
+                powerRequested=false; lastPing=now; revision++; releasePending=false; return ++epoch;
+            }
+        }
+    }
+    public synchronized long currentOwner(){return connected && stopReason==null ? epoch : -1;}
     public synchronized void ping(long owner, long now) { if (owner == epoch && stopReason == null) { if(!connected){connected=true;revision++;}lastPing = now; } }
     public synchronized void detach(long owner, long now) {
         if (connected && owner == epoch) disconnect(now);
     }
-    private void disconnect(long now){pendingBrowserEpoch=viewerInEpoch&&browserEnabled&&policyEnabled&&delaySeconds!=0?epoch:-1;connected=false;viewer=false;powerRequested=false;pendingSince=now;revision++;}
+    private void disconnect(long now){pendingBrowserEpoch=viewerInEpoch&&browserEnabled&&policyEnabled&&delaySeconds!=0?epoch:-1;connected=false;viewer=false;powerRequested=false;pendingSince=now;revision++;releasePending=true;}
     public synchronized boolean viewer(long owner,boolean active,boolean stayAwake) {
         if(owner!=epoch||!connected||stopReason!=null)return false;
         if(viewer!=active||powerRequested!=stayAwake){viewer=active;powerRequested=stayAwake;viewerSeen|=active;viewerInEpoch|=active;revision++;}
@@ -56,12 +69,31 @@ public final class NativeRetentionState {
         return !policyEnabled&&stopReason==null&&viewerSeen&&expected==revision;
     }
     public synchronized boolean connected() { return connected; }
-    public synchronized String reason() { return stopReason; }
+    // Never hold the lifetime monitor across SurfaceControl calls or journal fsync.
+    public String refresh(long owner,java.util.concurrent.Callable<String> action) throws Exception {
+        synchronized(refreshGate) {
+            if(owner<0||currentOwner()!=owner)return "STALE";
+            String result=action.call();
+            return currentOwner()==owner?result:"STALE";
+        }
+    }
+    public void releaseDisconnected(Runnable release) {
+        synchronized(this){if(!releasePending||connected||stopReason!=null)return;}
+        synchronized(refreshGate) {
+            synchronized(this){
+                if(!releasePending||connected||stopReason!=null)return;
+                releasePending=false;
+            }
+            release.run();
+        }
+    }
+    public void awaitRefreshIdle() { synchronized(refreshGate) { /* drain the last writer after stop */ } }
+    public String reason() { return stopReason; }
     public synchronized void stop(String reason) { if (stopReason == null){stopReason = reason;revision++;} }
     public synchronized boolean tick(long now) {
         if (connected && now - lastPing > 5000) disconnect(now);
         if (!connected && delaySeconds >= 0 && (attachedOnce || now - pendingSince >= 45000) && now - pendingSince >= delaySeconds * 1000L)
-            stop("Native reconnect grace expired");
+            stop(EXPIRED);
         return stopReason != null;
     }
 }

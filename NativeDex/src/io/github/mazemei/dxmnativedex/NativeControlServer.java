@@ -13,6 +13,7 @@ public final class NativeControlServer implements AutoCloseable {
         void configure(boolean companion, boolean restore, String original) throws Exception;
     }
     public interface FeaturePolicy { void enabled(boolean value) throws Exception; }
+    public interface RefreshPolicy { String configure(boolean high) throws Exception; }
     public static final int PORT = 37125;
     private final String token;
     private final NativeRetentionState state;
@@ -25,6 +26,7 @@ public final class NativeControlServer implements AutoCloseable {
     private volatile boolean companionPolicyAllowed = true;
     private final RecoveryPolicy recovery;
     private final FeaturePolicy feature;
+    private final RefreshPolicy refresh;
     private final NativeAudioRouter audio;
     private final NativeBrowserCleanup browser;
     private final java.util.ArrayDeque<String> diagnostics=new java.util.ArrayDeque<>();
@@ -45,9 +47,14 @@ public final class NativeControlServer implements AutoCloseable {
     }
     public NativeControlServer(String token, NativeRetentionState state, RecoveryPolicy recovery, boolean companion,
         FeaturePolicy feature, NativeAudioRouter audio, NativeBrowserCleanup browser) throws IOException {
+        this(token,state,recovery,companion,feature,audio,browser,null);
+    }
+    public NativeControlServer(String token, NativeRetentionState state, RecoveryPolicy recovery, boolean companion,
+        FeaturePolicy feature, NativeAudioRouter audio, NativeBrowserCleanup browser,RefreshPolicy refresh) throws IOException {
         this.token = NativeIdentity.validate(token); this.state = state;
         this.recovery = recovery;
         this.feature=feature;this.audio=audio;this.browser=browser;
+        this.refresh=refresh;
         this.companionPolicyAllowed = companion;
         listener = new ServerSocket(PORT, 4, InetAddress.getByName("127.0.0.1"));
         Thread accept = new Thread(() -> {
@@ -101,6 +108,7 @@ public final class NativeControlServer implements AutoCloseable {
                     if (state.reason() != null) return;
                     owner = state.attach(now());attachedOutput=out;
                     synchronized(diagnostics){for(String record:diagnostics)emit(out,"POLICY_LOG",record);}
+                    if(refresh!=null)emit(out,"FEATURES","refresh120-v1");
                     emit(out,"READY",geometry);
                 } else if (args[0].equals("PING") && args.length == 2 && owner >= 0) {
                     state.ping(owner,now());
@@ -110,6 +118,17 @@ public final class NativeControlServer implements AutoCloseable {
                     requestedViewer=args[2].equals("1");requestedPower=args[3].equals("1");
                     boolean current=state.viewer(owner,requestedViewer,requestedPower);
                     emit(out,"VIEWER",current?Long.toString(state.snapshot().revision):"STALE");
+                } else if(args[0].equals("REFRESH")&&args.length==4&&owner>=0&&refresh!=null){
+                    int request=Integer.parseInt(args[2]),rate=Integer.parseInt(args[3]);if(request<=0||(rate!=60&&rate!=120))return;
+                    String result=state.refresh(owner,()->refresh.configure(rate==120));emit(out,"REFRESH",request+"|"+rate+"|"+result);
+                } else if (args[0].equals("CURTAIN") && args.length==2 && owner<0) {
+                    // Read-only. This socket cannot attach, prolong the grace period or follow a replacement owner.
+                    long observed=state.currentOwner();
+                    while(observed>=0 && observed==state.currentOwner()) {
+                        out.println("ACTIVE");
+                        if(out.checkError()||!"CHECK".equals(readLine(input,16)))break;
+                    }
+                    return;
                 } else if (args[0].equals("SESSION") && args.length == 2) {
                     emit(out,"SESSION",state.snapshot().frame());return;
                 } else if (args[0].equals("ROUTE") && args.length == 4 && audio!=null) {

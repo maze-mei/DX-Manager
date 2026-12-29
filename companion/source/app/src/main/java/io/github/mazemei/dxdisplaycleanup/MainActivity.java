@@ -365,9 +365,7 @@ public final class MainActivity extends Activity {
         if (snapshot.permissionRequired()) {
             Toast.makeText(this, R.string.permission_required_short,
                     Toast.LENGTH_LONG).show();
-        } else if (snapshot.hasError()
-                || (overlay && snapshot.overlay.overlayActive)
-                || (stayAwake && snapshot.stayAwake.stayAwakeActive)) {
+        } else if (!CleanupCoordinator.isCleanupComplete(snapshot, overlay, stayAwake)) {
             Toast.makeText(this, R.string.cleanup_failed, Toast.LENGTH_LONG).show();
         } else {
             int message = overlay && stayAwake

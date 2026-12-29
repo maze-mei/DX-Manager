@@ -35,6 +35,26 @@ namespace DexManager.Services
             return result;
         }
 
+        // Only class names are relevant here. A window title can contain page or chat text.
+        internal string FormatSwitchLog()
+        {
+            var state = ClassName(StateClass);
+            var source = EventPackage == Package && EventWindowId == WindowId ? ClassName(EventClass) : "";
+            var activity = state.Length > 0 ? state : source;
+            return "AI keymap: display=" + DisplayId + " " + Package +
+                (activity.Length == 0 ? "" : " activity=" + activity) +
+                " window=" + WindowId +
+                (source.Length > 0 && source != activity ? " eventClass=" + source : "");
+        }
+
+        private static string ClassName(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return "";
+            foreach (var c in value)
+                if (!char.IsLetterOrDigit(c) && c != '.' && c != '_' && c != '$') return "";
+            return value;
+        }
+
         public string FormatLog()
         {
             var eventName = EventType == 32 ? "WINDOW_STATE_CHANGED" :

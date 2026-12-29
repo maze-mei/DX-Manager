@@ -67,9 +67,7 @@ final class ForegroundAppChannel implements ForegroundAppRegistry.Listener, Auto
             output.writeInt((int) Math.min(age, Integer.MAX_VALUE));
             output.writeInt(bytes.length);
             output.write(bytes);
-            Log.i(TAG, "display=" + displayId + " package="
-                    + (packageName.isEmpty() ? "<unknown>" : packageName)
-                    + " eventAgeMs=" + age);
+            if (age > 1500) ForegroundAppAccessibilityService.retryStaleFocus(this);
         });
     }
 
@@ -84,9 +82,6 @@ final class ForegroundAppChannel implements ForegroundAppRegistry.Listener, Auto
             writeDetail(details.packageName); writeDetail(details.event.packageName);
             writeDetail(details.stateClass); writeDetail(details.event.className);
             writeDetail(details.rootClass); writeDetail(details.title);
-            Log.i(TAG, "web window display=" + details.displayId + " window=" + details.windowId
-                    + " package=" + details.packageName + " stateClass=" + details.stateClass
-                    + " title=" + details.title);
         });
     }
 

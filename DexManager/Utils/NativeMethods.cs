@@ -89,6 +89,14 @@ namespace DexManager.Utils
 
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool GetCursorInfo(ref NativeCursorInfo cursor);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool IsZoomed(IntPtr windowHandle);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool GetClientRect(IntPtr windowHandle, out NativeRect rect);
 
         [DllImport("user32.dll")]
@@ -205,6 +213,15 @@ namespace DexManager.Utils
     {
         public int X;
         public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct NativeCursorInfo
+    {
+        public int Size;
+        public int Flags;
+        public IntPtr CursorHandle;
+        public NativePoint Position;
     }
 
     [StructLayout(LayoutKind.Sequential)]

@@ -270,9 +270,9 @@ internal static class UpdateCheckIntegrationTests
             var protocol = product.GetType("DexManager.Services.CompanionGuardianProtocol");
             Check((int)protocol.GetField("Version").GetRawConstantValue() == 3,
                 "Companion guardian uses the foreground event protocol");
-            Check((int)product.GetType("DexManager.Services.DisplayCleanupPermissionService").GetField("BundledVersionCode").GetRawConstantValue() == 16 &&
+            Check((int)product.GetType("DexManager.Services.DisplayCleanupPermissionService").GetField("BundledVersionCode").GetRawConstantValue() == 18 &&
                 (string)product.GetType("DexManager.Services.DisplayCleanupPermissionService").GetField("BundledVersionName").GetRawConstantValue() == "3.0.0",
-                "official assembly uses shared Companion 3.0.0/code16");
+                "official assembly uses shared Companion 3.0.0/code18");
 
             Console.WriteLine("PASS update integration: " + checks);
             return 0;

@@ -88,7 +88,7 @@ if($LiveUpdateCheck) {
     if($liveCode -ne 0){Write-Warning 'Live GitHub connectivity was unavailable; offline behavior remains verified.'}
 }
 [IO.File]::WriteAllText((Join-Path $validation 'verification-summary.json'),($results | ConvertTo-Json -Depth 4),[Text.UTF8Encoding]::new($true))
-foreach($suite in @('Verify-NativeDex','Verify-AutomaticLogs','Verify-NativeDexUi','Verify-LogColors','Verify-V3Policies')) {
+foreach($suite in @('Verify-NativeDex','Verify-AutomaticLogs','Verify-NativeDexUi','Verify-LogColors','Verify-V3Policies','Verify-PreviewAppearance')) {
     $script = Join-Path $PSScriptRoot ($suite+'.ps1')
     if($suite -eq 'Verify-NativeDex') { & $script -SkipBuild }
     else { & $script }

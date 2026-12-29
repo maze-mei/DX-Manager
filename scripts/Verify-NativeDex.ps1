@@ -1,4 +1,4 @@
-param([switch]$SkipBuild)
+param([switch]$SkipBuild,[switch]$JavaOnly)
 $ErrorActionPreference='Stop'
 $repo=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $env:TEMP=Join-Path $repo '.build-tools\tmp'
@@ -24,11 +24,13 @@ if(!$SkipBuild){
  & $msbuild (Join-Path $repo 'DexManager.sln') /t:Build /p:Configuration=Release ("/p:TargetFrameworkRootPath="+$env:DXM_TARGET_FRAMEWORK_ROOT) /m:1 /nodeReuse:false *> (Join-Path $work 'windows-build.log')
  if($LASTEXITCODE -ne 0){Get-Content -LiteralPath (Join-Path $work 'windows-build.log') -Tail 18;throw 'Native Windows build failed.'}
 }
-& (Join-Path $jdk 'bin\javac.exe') --release 8 -encoding UTF-8 -classpath ($classes+';'+$android) -d $classes (Join-Path $repo 'NativeDex\tests\NativeDexTests.java') (Join-Path $repo 'NativeDex\tests\NativeRetentionTests.java') (Join-Path $repo 'NativeDex\tests\NativeAudioPolicyTests.java') (Join-Path $repo 'NativeDex\tests\NativeSessionFallbackTests.java') (Join-Path $repo 'NativeDex\tests\NativeBluetoothPreserverTests.java') (Join-Path $repo 'NativeDex\tests\NativeBrowserCleanupTests.java') (Join-Path $repo 'NativeDex\tests\NativeMetricsVerifierTests.java')
+& (Join-Path $jdk 'bin\javac.exe') --release 8 -encoding UTF-8 -classpath ($classes+';'+$android) -d $classes (Join-Path $repo 'NativeDex\tests\NativeDexTests.java') (Join-Path $repo 'NativeDex\tests\NativeRetentionTests.java') (Join-Path $repo 'NativeDex\tests\NativeAudioPolicyTests.java') (Join-Path $repo 'NativeDex\tests\NativeSessionFallbackTests.java') (Join-Path $repo 'NativeDex\tests\NativeBluetoothPreserverTests.java') (Join-Path $repo 'NativeDex\tests\NativeBrowserCleanupTests.java') (Join-Path $repo 'NativeDex\tests\NativeMetricsVerifierTests.java') (Join-Path $repo 'NativeDex\tests\NativeRefreshRateTests.java') (Join-Path $repo 'NativeDex\tests\PhoneCurtainStateTests.java')
 if($LASTEXITCODE -ne 0){throw 'Native Java test compilation failed.'}
 & (Join-Path $jdk 'bin\java.exe') -cp ($classes+';'+$android) NativeDexTests *> (Join-Path $work 'java-tests.log')
 if($LASTEXITCODE -ne 0){Get-Content -LiteralPath (Join-Path $work 'java-tests.log') -Tail 18;throw 'Native Java tests failed.'}
 Get-Content -LiteralPath (Join-Path $work 'java-tests.log') -Tail 1
+& (Join-Path $PSScriptRoot 'Verify-PhoneCurtainOverlay.ps1')
+if($JavaOnly){return}
 $product=Join-Path $repo 'DexManager\bin\Release\DXManager.exe'
 Copy-Item -LiteralPath $product -Destination (Join-Path $fixture 'DXManager.exe') -Force
 Copy-Item -LiteralPath ($product+'.config') -Destination (Join-Path $fixture 'NativeDexIntegrationTests.exe.config') -Force

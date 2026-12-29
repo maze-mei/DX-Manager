@@ -246,6 +246,8 @@ namespace DexManager.Services
             }
 
             internal FileTransferRequestMessage Request { get; private set; }
+            internal long? QueuedFileSize { get; set; }
+            internal DateTime QueuedFileTime { get; set; }
             internal TransferSession Session { get; private set; }
             internal NamedPipeServerStream Pipe { get; private set; }
             internal byte[] DisconnectBuffer { get; private set; }

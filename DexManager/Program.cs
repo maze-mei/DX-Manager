@@ -17,6 +17,11 @@ namespace DexManager
         [STAThread]
         private static void Main(string[] args)
         {
+            AppDomain.CurrentDomain.AssemblyResolve += delegate(object sender, ResolveEventArgs ev) {
+                if (new System.Reflection.AssemblyName(ev.Name).Name!="QRCoder") return null;
+                using (var stream=typeof(Program).Assembly.GetManifestResourceStream("DX.QR.dll"))
+                using (var data=new MemoryStream()) { stream.CopyTo(data);return System.Reflection.Assembly.Load(data.ToArray()); }
+            };
             NativeMethods.SuppressNativeCrashDialogs();
 
             _singleInstanceMutex = new Mutex(false, SingleInstanceName);
@@ -66,6 +71,9 @@ namespace DexManager
                 var settingsService = new SettingsService(logService);
                 var settings = settingsService.Load();
                 logService.ConfigureAutomaticLogs(settings.Features.AutoSaveSessionLogs,AppDomain.CurrentDomain.BaseDirectory);
+                if (PortableOnboardingService.PreviewAutomaticLogs)
+                    logService.Diagnostic("Preview", "Automatic session and diagnostic logging enabled; saved preference=" +
+                        settings.Features.AutoSaveSessionLogs + "; wireless profiles=" + settings.DeviceWirelessConnectionProfiles.Count);
             logService.Diagnostic("Lifecycle", "Process started; autorun="+IsAutoRun(args)+
                 "; nativeHelperVersion="+NativeDexHelperRelease.Version+"; automaticLogs="+logService.AutomaticLogDirectory);
                 LocalizationService.Apply(settings.Language);

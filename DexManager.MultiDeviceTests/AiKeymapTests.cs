@@ -343,6 +343,15 @@ namespace DexManager.MultiDeviceTests
 
         private static void AiWindowDiagnosticsStayOnOneLogLine()
         {
+            var browser = new ForegroundWindowDiagnostic { Package="com.sec.android.app.sbrowser",
+                DisplayId=26, WindowId=299, Title="Private page" };
+            for(int n=1;n<=5;n++)
+            {
+                browser.StateClass="com.sec.android.app.sbrowser.BrowserActivity"+n;
+                var entry=browser.FormatSwitchLog();
+                True(entry.Contains("activity="+browser.StateClass)&&entry.Contains("window=299")&&!entry.Contains(browser.Title),
+                    "browser activities are distinguishable without disclosing the page title");
+            }
             using(var stream=AiWindowFrame("Google Gemini\r\n\"label\"\u2028next"))
             {
                 var line=ForegroundWindowDiagnostic.Read(stream).FormatLog();

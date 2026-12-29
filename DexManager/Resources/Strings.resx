@@ -143,7 +143,7 @@
   <data name="Settings.AboutCopyright" xml:space="preserve"><value>Copyright © 2026 maze</value></data>
   <data name="Settings.AboutLicense" xml:space="preserve"><value>DX Manager source code is licensed under the MIT License.</value></data>
   <data name="Settings.OpenProjectFailed" xml:space="preserve"><value>Could not open the project page: {0}</value></data>
-  <data name="Settings.AboutScrcpy" xml:space="preserve"><value>This program includes and uses scrcpy 5.0.1, open-source software distributed by Genymobile and Romain Vimont under the Apache License 2.0. The Native DeX helper includes code from ScrcpyDeX v1.1 under the same license.</value></data>
+  <data name="Settings.AboutScrcpy" xml:space="preserve"><value>This program includes and uses scrcpy 5.2, open-source software distributed by Genymobile and Romain Vimont under the Apache License 2.0. The Native DeX helper includes code from ScrcpyDeX v1.1 under the same license.</value></data>
   <data name="Settings.AboutComponents" xml:space="preserve"><value>Bundled FFmpeg libraries are distributed under LGPL v2.1 or later, SDL3 under the zlib license, and libusb under LGPL v2.1 or later. See the third-party notices for details.</value></data>
   <data name="Settings.AboutSamsung" xml:space="preserve"><value>This program works with Samsung DeX features on compatible Samsung devices, but is not produced, sponsored, endorsed, or distributed by Samsung Electronics. Samsung and Samsung DeX are trademarks of their respective owner.</value></data>
   <data name="Settings.OpenNotices" xml:space="preserve"><value>View third-party notices</value></data>
@@ -758,7 +758,8 @@
   <data name="Desktop.Help" xml:space="preserve"><value>Help · Troubleshooting</value></data>
   <data name="Desktop.HideToTray" xml:space="preserve"><value>Hide in system tray</value></data>
   <data name="Desktop.LogBottom" xml:space="preserve"><value>Scroll to bottom</value></data>
-  <data name="Desktop.LogFooter" xml:space="preserve"><value>Session logs are held in memory and saved with the Save button or on normal exit.</value></data>
+  <data name="Desktop.LogFooter" xml:space="preserve"><value>Session logs are kept in memory. Use Save log to save a copy.</value></data>
+  <data name="Log.AppSwitches" xml:space="preserve"><value>Log app switches</value></data>
   <data name="Desktop.LogSubtitle" xml:space="preserve"><value>Device connections, session starts and stops, and errors.</value></data>
   <data name="Desktop.OptionsSubtitle" xml:space="preserve"><value>Input and phone behavior</value></data>
   <data name="Desktop.Refresh" xml:space="preserve"><value>Refresh device display</value></data>
@@ -786,10 +787,10 @@ Start DeX or a single window
 3. Choose display and launch options, then press Start.
 
 120 FPS is experimental
-Native DeX currently runs at up to 60 FPS. With Native DeX selected in Settings, choose 120 under Display settings → Max FPS in DeX mode to use simulated display for this launch after confirming. Your saved DeX mode stays unchanged. The remember checkbox is linked to the matching option in Settings. The experimental warning appears before each start, and the phone screen must stay on. Actual FPS depends on the phone and app.
+Native DeX and simulated display both offer experimental 120 FPS in this preview. Your selected DeX mode is kept. DX Manager applies the phone refresh policy once after Native DeX is ready, and restores it when no 120 FPS request remains or the Native session ends. A newly created display receives a new application. No extra app, Shizuku or root is required.
 
-Single windows alongside Native DeX
-On the same phone, single windows are limited to 60 FPS while Native DeX is active, even when 120 is selected. After stopping Native DeX, a running single window can use its configured maximum of 120 FPS.
+Phone-wide screen curtain
+While Native DeX is active and a window on the same phone requests 120 FPS, Turn phone screen off uses a screen curtain. It covers the phone with opaque black and blocks touches through the cover without switching to normal OFF or DOZE. DeX and single windows on that phone share this policy. The default Alt+O shortcut and mini bar screen-off enable the curtain; Alt+Shift+O and screen-on release it. An explicit screen-on request takes priority over other windows’ startup defaults. Disconnection or closing the last 120 FPS window releases the curtain. Simulated display mode, and single windows without active Native DeX, require the phone screen on at 120 FPS. The screen-off launch option is cleared and disabled; returning to 30/60 FPS restores its previous value. Manual screen shortcuts retain ordinary scrcpy behavior; turning the phone screen off may reduce FPS. The curtain keeps display processing active, so its power usage differs from normal power-off. Read and acknowledge the 120 FPS warning once for each phone, launch slot and Native/simulated warning type. After you check “I have read this warning” and start, the acknowledgement is saved and later starts, automatic launches and reconnects proceed without the same popup.
 
 When Native DeX loses connection
 Native DeX is cleaned up about 30 seconds after a USB or Wi-Fi disconnection is detected. Reconnecting within 30 seconds cancels cleanup and reuses the existing DeX display. If the internal display has already gone, a new one is created. The Companion app’s automatic cleanup time does not apply to Native DeX.</value></data>
@@ -863,8 +864,6 @@ DX Manager is independently developed and is not an official Samsung application
 <data name="Fps.NativeTransitionBody" xml:space="preserve"><value>Native DeX currently supports up to 60 FPS. To use 120 FPS, use simulated secondary-display mode for this run only. Your saved DeX mode will stay unchanged. Continue?</value></data>
 <data name="Fps.NativeTransitionRemember" xml:space="preserve"><value>Use simulated display for 120 FPS without asking again</value></data>
 <data name="Fps.NativeTransitionAccept" xml:space="preserve"><value>Use simulated display this time</value></data>
-<data name="Error.Native.Fps120RequiresLegacy" xml:space="preserve"><value>120 FPS in DeX mode requires simulated secondary-display mode.</value></data>
-<data name="Log.Fps.TemporaryLegacy" xml:space="preserve"><value>Using simulated secondary-display mode for this 120 FPS launch only. The saved Native DeX mode is unchanged.</value></data>
 <data name="Fps.SingleNativeLimitTitle" xml:space="preserve"><value>Single-window FPS while Native DeX is active</value></data>
 <data name="Fps.SingleNativeLimitBody" xml:space="preserve"><value>DeX is running in Native DeX mode.
 
@@ -904,4 +903,23 @@ If app switch information is unavailable, Enter keeps its default behavior.</val
 <data name="Update.AvailableTitle" xml:space="preserve"><value>A new version is available</value></data>
   <data name="Log.Wireless.DeviceMismatch" xml:space="preserve"><value>The wireless ADB address does not match the selected phone: {0}</value></data>
   <data name="Licenses.ScrcpyDexTab" xml:space="preserve"><value>ScrcpyDeX · Apache 2.0</value></data>
+  <data name="MiniBar.AutoHide" xml:space="preserve"><value>Auto-hide the mini bar</value></data>
+  <data name="MiniBar.AutoHideOn" xml:space="preserve"><value>Auto-hide on · click to turn off</value></data>
+  <data name="MiniBar.AutoHideOff" xml:space="preserve"><value>Auto-hide off · click to turn on</value></data>
+  <data name="Log.MiniBar.AutoHideSaveFailed" xml:space="preserve"><value>Could not save the mini bar auto-hide setting. {0}</value></data>
+  <data name="Log.MiniBar.TransparencyFailed" xml:space="preserve"><value>Could not draw the translucent mini bar. Using an opaque background. {0}</value></data>
+  <data name="Log.WindowPosition.SaveFailed" xml:space="preserve"><value>Could not save the scrcpy window position. {0}</value></data>
+  <data name="Log.Native.Fps120Applied" xml:space="preserve"><value>Native DeX 120 FPS: applied the phone refresh policy once. Screen-off requests use the phone-wide screen curtain.</value></data>
+  <data name="Log.Native.Fps120Restored" xml:space="preserve"><value>Native DeX 120 FPS: released the phone refresh override.</value></data>
+  <data name="Error.Native.Fps120Unsupported" xml:space="preserve"><value>Could not apply the Native DeX 120 Hz policy on this phone. Stop Native DeX and try again, or select Simulated secondary display in Settings &gt; Connection.</value></data>
+  <data name="Log.PhoneCurtain.Started" xml:space="preserve"><value>Screen curtain control started for this phone. Heartbeat: every 0.5 seconds; connection loss releases the curtain within 4 seconds.</value></data>
+  <data name="Log.PhoneCurtain.Hidden" xml:space="preserve"><value>Applied the phone screen curtain.</value></data>
+  <data name="Log.PhoneCurtain.Shown" xml:space="preserve"><value>Released this phone’s screen curtain.</value></data>
+  <data name="Log.PhoneCurtain.Disconnected" xml:space="preserve"><value>Screen curtain control disconnected. The phone releases the curtain independently of the Native DeX reconnect grace.</value></data>
+  <data name="Error.PhoneCurtain.Unsupported" xml:space="preserve"><value>Screen curtain is unavailable on this phone. The phone screen remains visible.</value></data>
+  <data name="Log.PhoneCurtain.Stopped" xml:space="preserve"><value>Phone screen curtain control stopped.</value></data>
+  <data name="FileTransfer.SourceChanged" xml:space="preserve"><value>The source file changed. Check the file and send it again.</value></data>
+  <data name="Log.Companion.UpdateRequired" xml:space="preserve"><value>Update DX Companion in Settings → Companion to enable app switch detection and Samsung Internet cleanup on Native DeX disconnect (installed code {0}, required {1} or later).</value></data>
+  <data name="Error.Scrcpy.VdDesktopConflict" xml:space="preserve"><value>Remove --no-vd-system-decorations from the additional arguments to use desktop mode.</value></data>
+  <data name="Error.Scrcpy.VdDesktopOnly" xml:space="preserve"><value>Desktop mode is available only in single-window mode.</value></data>
 </root>

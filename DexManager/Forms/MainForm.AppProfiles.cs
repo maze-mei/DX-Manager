@@ -9,6 +9,20 @@ namespace DexManager.Forms
     public sealed partial class MainForm : Form
     {
         private bool _appProfileApplying;
+        private readonly Dictionary<string, string> _loadedSlotApps =
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        private bool ChangedSlotApp()
+        {
+            if (_selectedMode <= 0) return false;
+            var key = (_selectedDeviceIdentity ?? string.Empty) + "|" + _selectedMode;
+            var package = GetSelectedAppPackage() ?? string.Empty;
+            string previous;
+            if (_loadedSlotApps.TryGetValue(key, out previous) &&
+                string.Equals(package, previous, StringComparison.OrdinalIgnoreCase)) return false;
+            _loadedSlotApps[key] = package;
+            return package.Length != 0;
+        }
 
         private void SetAppProfileControlsVisible(bool visible)
         {
@@ -136,6 +150,8 @@ namespace DexManager.Forms
             var packageName = GetSelectedAppPackage();
             if (string.IsNullOrWhiteSpace(packageName)) return;
             var appName = GetSelectedAppName(packageName);
+            var identity = _selectedDeviceIdentity;
+            var slot = _selectedMode;
             var existing = FindSingleWindowAppProfile(
                 GetSelectedDeviceRunSettings(),
                 packageName);
@@ -150,7 +166,8 @@ namespace DexManager.Forms
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Question,
                     MessageBoxDefaultButton.Button2);
-                if (result != DialogResult.Yes) return;
+                if (result != DialogResult.Yes || identity != _selectedDeviceIdentity ||
+                    slot != _selectedMode || packageName != GetSelectedAppPackage()) return;
             }
 
             try
@@ -166,7 +183,12 @@ namespace DexManager.Forms
                 {
                     var runSettings = GetDeviceRunSettings(
                         candidate,
-                        _selectedDeviceIdentity);
+                        identity);
+                    foreach (var bound in runSettings.SingleWindowSlots)
+                    {
+                        if (string.Equals(bound.StartAppPackage, packageName, StringComparison.OrdinalIgnoreCase))
+                            AppSettings.ApplySingleWindowAppProfile(profile, bound, packageName, appName);
+                    }
                     if (runSettings.SingleWindowAppProfiles == null)
                     {
                         runSettings.SingleWindowAppProfiles =
@@ -231,6 +253,8 @@ namespace DexManager.Forms
             if (profile == null) return;
 
             var appName = GetSelectedAppName(packageName);
+            var identity = _selectedDeviceIdentity;
+            var slot = _selectedMode;
             var result = DesktopDialogs.Show(
                 this,
                 LocalizationService.Format(
@@ -240,7 +264,8 @@ namespace DexManager.Forms
                 MessageBoxButtons.YesNo,
                 MessageBoxIcon.Warning,
                 MessageBoxDefaultButton.Button2);
-            if (result != DialogResult.Yes) return;
+            if (result != DialogResult.Yes || identity != _selectedDeviceIdentity ||
+                slot != _selectedMode || packageName != GetSelectedAppPackage()) return;
 
             try
             {
@@ -249,7 +274,7 @@ namespace DexManager.Forms
                 {
                     var runSettings = GetDeviceRunSettings(
                         candidate,
-                        _selectedDeviceIdentity);
+                        identity);
                     if (runSettings.SingleWindowAppProfiles == null) return;
                     for (var index =
                             runSettings.SingleWindowAppProfiles.Count - 1;

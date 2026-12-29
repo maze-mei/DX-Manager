@@ -69,12 +69,13 @@ namespace DexManager.Forms
     }
     internal sealed class UiLabel : Label
     {
+        internal bool SingleLinePath { get; set; }
         public UiLabel() { UseCompatibleTextRendering = true; }
         public override Size GetPreferredSize(Size proposedSize)
         {
             var width = MaximumSize.Width > 0 ? MaximumSize.Width : proposedSize.Width;
             if (width > 0) width = Math.Max(1, width - Padding.Horizontal);
-            var flags = TextFormatFlags.WordBreak | (UseMnemonic ? TextFormatFlags.Default : TextFormatFlags.NoPrefix);
+            var flags = (SingleLinePath ? TextFormatFlags.SingleLine : TextFormatFlags.WordBreak) | (UseMnemonic ? TextFormatFlags.Default : TextFormatFlags.NoPrefix);
             var measured = UiText.MeasureText(Text, Font, new Size(width, 0), flags);
             return new Size(Math.Max(MinimumSize.Width, measured.Width + Padding.Horizontal), Math.Max(MinimumSize.Height, measured.Height + Padding.Vertical));
         }
@@ -83,7 +84,8 @@ namespace DexManager.Forms
             var bounds = new Rectangle(Padding.Left, Padding.Top, Math.Max(0, Width - Padding.Horizontal), Math.Max(0, Height - Padding.Vertical));
             var flags = UiText.Alignment(TextAlign);
             if (!UseMnemonic) flags |= TextFormatFlags.NoPrefix;
-            if (AutoEllipsis) flags |= TextFormatFlags.EndEllipsis;
+            if (SingleLinePath) flags = (flags & ~TextFormatFlags.WordBreak) | TextFormatFlags.SingleLine | TextFormatFlags.PathEllipsis;
+            else if (AutoEllipsis) flags |= TextFormatFlags.EndEllipsis;
             if (RightToLeft == RightToLeft.Yes) flags |= TextFormatFlags.RightToLeft;
             UiText.DrawText(e.Graphics, Text, Font, bounds, ForeColor, flags);
         }

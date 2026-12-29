@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -14,6 +15,46 @@ namespace DexManager.Forms
 {
     public sealed partial class SettingsForm : Form, IMessageFilter
     {
+        private bool _resettingWireless;
+        private bool _wirelessBusy;
+
+        private async void WirelessResetClicked(object sender, EventArgs e)
+        {
+            var target = GetSelectedWirelessDeviceOption();
+            if (target == null || _wirelessBusy || _resettingWireless) return;
+            var id = target.DeviceIdentity;
+            if (DesktopDialogs.Show(this, target + Environment.NewLine + Environment.NewLine +
+                StoreUiText.Get("WirelessResetConfirm"), StoreUiText.Get("WirelessResetCard.Header"),
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                return;
+            var selected = GetSelectedWirelessDeviceOption();
+            if (IsDisposed || selected == null || selected.DeviceIdentity != id || _wirelessBusy) return;
+            var captured = selected.WirelessSerials;
+            _resettingWireless = true;
+            _wirelessDeviceBox.Enabled = _companionDeviceSelector.Enabled = false;
+            _usbConnectionBox.Enabled = _wirelessConnectionBox.Enabled = false;
+            try
+            {
+                await RunWirelessOperationAsync(() => _wirelessAdbService.ResetWireless(id, captured));
+                if (!IsDisposed && _loadedWirelessDeviceIdentity == id)
+                {
+                    _pairingPortBox.Text = string.Empty;
+                    _pairingCodeBox.Clear();
+                    LoadSelectedWirelessProfile(false);
+                }
+            }
+            finally
+            {
+                _resettingWireless = false;
+                if (!IsDisposed)
+                {
+                    _wirelessDeviceBox.Enabled = _companionDeviceSelector.Enabled = true;
+                    _usbConnectionBox.Enabled = _wirelessConnectionBox.Enabled = true;
+                    UpdateWirelessControls();
+                }
+            }
+        }
+
         private void UpdateWirelessControls()
         {
             var option = GetSelectedWirelessDeviceOption();
@@ -31,11 +72,17 @@ namespace DexManager.Forms
             if (_wirelessConnectButton != null)
                 _wirelessConnectButton.Enabled = enabled;
             if (_wirelessDisconnectButton != null)
-                _wirelessDisconnectButton.Enabled = enabled;
+                _wirelessDisconnectButton.Enabled = enabled && option.Connected;
             if (_pairingPortBox != null)
                 _pairingPortBox.Enabled = enabled;
             if (_pairingCodeBox != null)
                 _pairingCodeBox.Enabled = enabled;
+            Control editor;
+            if (_storeEditors.TryGetValue("WirelessResetButton", out editor))
+                editor.Enabled = !_wirelessBusy && !_resettingWireless && option != null &&
+                    !PhysicalDeviceRegistry.IsTemporaryIdentity(option.DeviceIdentity);
+            if (_storeEditors.TryGetValue("SensorQr",out editor)) editor.Enabled=_wirelessConnectionBox.Checked;
+            if (_storeEditors.TryGetValue("SensorTls",out editor)) editor.Enabled=enabled && option.HasAuthorizedUsb;
             if (_pairButton != null)
                 _pairButton.Enabled = enabled;
         }
@@ -101,6 +148,50 @@ namespace DexManager.Forms
             LoadSelectedWirelessProfile(false);
         }
 
+        private async void TlsClicked(object sender,EventArgs e)
+        {
+            var option=GetSelectedWirelessDeviceOption();
+            if(option==null || !option.HasAuthorizedUsb)return;
+            var reconnect=_wirelessAutoReconnectBox.Checked;
+            await RunWirelessOperationAsync(()=>_wirelessAdbService.Tls(option.DeviceIdentity,option.UsbSerial,reconnect));
+            if(!IsDisposed)LoadSelectedWirelessProfile(false);
+        }
+
+        private async void QrClicked(object sender,EventArgs e)
+        {
+            var reconnect=_wirelessAutoReconnectBox.Checked;
+            var name="studio-"+Guid.NewGuid().ToString("N").Substring(0,20);
+            var bytes=new byte[16];
+            using(var rng=System.Security.Cryptography.RandomNumberGenerator.Create())rng.GetBytes(bytes);
+            var password=BitConverter.ToString(bytes).Replace("-","");
+            using(var token=new System.Threading.CancellationTokenSource(TimeSpan.FromMinutes(2)))
+            using(var dlg=new Form {Text=StoreUiText.Get("SensorQr.Content","QR"),StartPosition=FormStartPosition.CenterParent,
+                ClientSize=new Size(390,420),FormBorderStyle=FormBorderStyle.FixedDialog,MinimizeBox=false,MaximizeBox=false})
+            using(var qr=QRCoder.QRCodeGenerator.GenerateQrCode("WIFI:T:ADB;S:"+name+";P:"+password+";;",QRCoder.QRCodeGenerator.ECCLevel.M))
+            using(var image=new QRCoder.QRCode(qr))
+            using(var bitmap=image.GetGraphic(6))
+            {
+                var label=new Label {Text=StoreUiText.Get("SensorQrPrompt","Scan the QR code"),Dock=DockStyle.Top,Height=100,Padding=new Padding(16),TextAlign=ContentAlignment.MiddleCenter};
+                var picture=new PictureBox {Image=bitmap,SizeMode=PictureBoxSizeMode.Zoom,Bounds=new Rectangle(45,104,300,300)};
+                dlg.Controls.AddRange(new Control[]{label,picture});
+                Task<WirelessConnectionResult> worker=null;
+                dlg.Shown+=async delegate {
+                    try {
+                        worker=Task.Run(()=>_wirelessAdbService.PairQr(name,password,reconnect,token.Token,()=>{
+                            if(!dlg.IsDisposed)dlg.BeginInvoke((Action)(()=>{picture.Visible=false;label.Text=StoreUiText.Get("SensorQrBusy","Pairing...");}));
+                        }));
+                        var result=await worker;
+                        if(!dlg.IsDisposed)label.Text=result.Message;
+                        if(!IsDisposed)_wirelessStatusLabel.Text=result.Message;
+                    } catch(Exception) {if(!dlg.IsDisposed)label.Text=StoreUiText.Get("SensorQrRetry","Try a new QR code.");}
+                    finally {if(!dlg.IsDisposed)picture.Visible=false;}
+                };
+                dlg.ShowDialog(this);
+                token.Cancel();
+                if(worker!=null)try{await worker;}catch(Exception){}
+            }
+        }
+
         private async void PairButton_Click(
             object sender,
             EventArgs e)
@@ -109,7 +200,12 @@ namespace DexManager.Forms
             var option = GetSelectedWirelessDeviceOption();
             if (option == null) return;
             var host = _wirelessHostBox.Text;
-            var port = (int)_pairingPortBox.Value;
+            int port;
+            if(!int.TryParse(_pairingPortBox.Text,out port) || port<1 || port>65535)
+            {
+                _wirelessStatusLabel.Text=StoreUiText.Get("PairPortHint","Enter the pairing port shown on the phone.");
+                return;
+            }
             var pairingCode = _pairingCodeBox.Text.Trim();
             var autoReconnect = _wirelessAutoReconnectBox.Checked;
             await RunWirelessOperationAsync(delegate
@@ -129,6 +225,7 @@ namespace DexManager.Forms
         private async Task RunWirelessOperationAsync(
             Func<WirelessConnectionResult> operation)
         {
+            _wirelessBusy = true;
             SetWirelessButtonsEnabled(false);
             UseWaitCursor = true;
             try
@@ -156,6 +253,7 @@ namespace DexManager.Forms
             }
             finally
             {
+                _wirelessBusy = false;
                 if (!IsDisposed)
                 {
                     UseWaitCursor = false;
@@ -166,6 +264,10 @@ namespace DexManager.Forms
 
         private void SetWirelessButtonsEnabled(bool enabled)
         {
+            Control editor;
+            if(_storeEditors.TryGetValue("WirelessResetButton",out editor)) editor.Enabled=enabled;
+            if(_storeEditors.TryGetValue("SensorQr",out editor)) editor.Enabled=enabled;
+            if(_storeEditors.TryGetValue("SensorTls",out editor)) editor.Enabled=enabled;
             _wirelessPrepareButton.Enabled = enabled;
             _wirelessConnectButton.Enabled = enabled;
             _wirelessDisconnectButton.Enabled = enabled;
@@ -244,7 +346,26 @@ namespace DexManager.Forms
                     }
                 }
 
-                var selectedIdentity = _getSelectedDeviceIdentity();
+                // Keep saved phones editable while unplugged. No synthetic serial or
+                // transport is ever published to the main window or Companion.
+                var liveCount = _wirelessDeviceBox.Items.Count;
+                var recent = _settings.DeviceRunSettingsProfiles.Where(r => r != null && r.LastSuccess != null)
+                    .OrderByDescending(r => r.LastSuccess.SavedAtUtc, StringComparer.Ordinal).FirstOrDefault();
+                foreach (var saved in _settings.DeviceWirelessConnectionProfiles
+                    .Where(w => w != null && !string.IsNullOrWhiteSpace(w.DeviceIdentity) &&
+                        !PhysicalDeviceRegistry.IsTemporaryIdentity(w.DeviceIdentity) &&
+                        (!string.IsNullOrWhiteSpace(w.WirelessHost) || w.Mode == AdbConnectionMode.Wireless))
+                    .OrderByDescending(w => recent != null && string.Equals(w.DeviceIdentity, recent.DeviceIdentity, StringComparison.OrdinalIgnoreCase)))
+                {
+                    var id = saved.DeviceIdentity;
+                    if (_wirelessDeviceBox.Items.Cast<WirelessDeviceOption>().Any(o =>
+                        string.Equals(o.DeviceIdentity, id, StringComparison.OrdinalIgnoreCase))) continue;
+                    var suffix = id.Substring(Math.Max(0, id.Length - 4));
+                    _wirelessDeviceBox.Items.Add(new WirelessDeviceOption(new PhysicalDeviceInfo {
+                        Identity = id, DisplayName = (LocalizationService.IsKorean ? "저장된 휴대폰 · " + suffix + " (미연결)" : "Saved phone · " + suffix + " (offline)")
+                    }));
+                }
+                var selectedIdentity = liveCount > 0 ? _getSelectedDeviceIdentity() : _loadedWirelessDeviceIdentity;
                 var selectedIndex = -1;
                 for (var index = 0;
                     index < _wirelessDeviceBox.Items.Count;
@@ -313,6 +434,8 @@ namespace DexManager.Forms
         private void LoadSelectedWirelessProfile(bool updateStatus)
         {
             var option = GetSelectedWirelessDeviceOption();
+            if (!string.Equals(_loadedWirelessDeviceIdentity, option == null ? "" : option.DeviceIdentity, StringComparison.OrdinalIgnoreCase))
+                _pairingCodeBox.Clear();
             _loadingWirelessDevice = true;
             try
             {
@@ -320,6 +443,7 @@ namespace DexManager.Forms
                 {
                     _loadedWirelessDeviceIdentity = string.Empty;
                     _usbConnectionBox.Checked = true;
+                    _wirelessConnectionBox.Checked = false;
                     _wirelessHostBox.Text = string.Empty;
                     _wirelessPortBox.Value = Clamp(5555,
                         _wirelessPortBox);
@@ -341,9 +465,9 @@ namespace DexManager.Forms
                         profile.WirelessPort,
                         _wirelessPortBox);
                     _wirelessAutoReconnectBox.Checked =
-                        profile.AutoReconnect;
+                        profile.Mode == AdbConnectionMode.Wireless && profile.AutoReconnect;
                 }
-                _pairingPortBox.Value = _wirelessPortBox.Value;
+                _pairingPortBox.Text = string.Empty;
             }
             finally
             {
@@ -351,6 +475,8 @@ namespace DexManager.Forms
             }
             SynchronizeStoreSelectors();
             LoadDexDisplayMode();
+            StoreSettingCard group;
+            if (_storeCards.TryGetValue("ConnectionWirelessExpander", out group)) group.Expanded = _wirelessConnectionBox.Checked;
             if (_storeUiReady && !_loadingStoreValues) SaveStoreScope(s => {}, false);
             if (updateStatus) UpdateWirelessStatus();
             UpdateWirelessControls();
@@ -358,7 +484,7 @@ namespace DexManager.Forms
 
         private void SaveLoadedWirelessProfileToMemory()
         {
-            if (_loadingWirelessDevice ||
+            if (_resettingWireless || _loadingWirelessDevice ||
                 string.IsNullOrWhiteSpace(
                     _loadedWirelessDeviceIdentity))
             {
@@ -370,7 +496,7 @@ namespace DexManager.Forms
                 : AdbConnectionMode.Usb;
             var host = (_wirelessHostBox.Text ?? string.Empty).Trim();
             var port = (int)_wirelessPortBox.Value;
-            var autoReconnect = _wirelessAutoReconnectBox.Checked;
+            var autoReconnect = mode == AdbConnectionMode.Wireless && _wirelessAutoReconnectBox.Checked;
             // Serialize the edited policy with discovery's settings snapshot/save.
             _settingsService.UpdateInMemory(_settings, delegate(AppSettings settings)
             {
@@ -450,6 +576,14 @@ namespace DexManager.Forms
                     return string.Empty;
                 }
             }
+
+            public IList<string> WirelessSerials
+            {
+                get { return _device.Transports.Where(t => t != null && t.IsAuthorized &&
+                    t.Kind == DeviceTransportKind.Wireless).Select(t => t.Serial).ToList(); }
+            }
+
+            public bool Connected { get { return _device.IsConnected; } }
 
             public bool HasAuthorizedUsb
             {

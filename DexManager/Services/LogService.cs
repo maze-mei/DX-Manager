@@ -15,6 +15,12 @@ namespace DexManager.Services
         private readonly HashSet<string> _onceKeys =
             new HashSet<string>(StringComparer.Ordinal);
         private string _logDirectory;
+        private volatile bool _logAppSwitches;
+        internal bool LogAppSwitches
+        {
+            get { return _logAppSwitches; }
+            set { _logAppSwitches = value; }
+        }
 
         public LogService()
         {

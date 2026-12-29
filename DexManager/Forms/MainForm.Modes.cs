@@ -17,12 +17,17 @@ namespace DexManager.Forms
             DisplayMode(0);
         }
 
+        private const int MirrorPage = 4;
+        private bool _mirrorMode;
+        private int SelectedPage { get { return _mirrorMode ? MirrorPage : _selectedMode; } }
+
         private void DisplayMode(int slot)
         {
+            _mirrorMode = slot == MirrorPage;
             if (slot < 0 || slot > 3) slot = 0;
             _selectedMode = slot;
             if (_selectedDeviceContext != null)
-                _selectedDeviceContext.SelectedMode = slot;
+                _selectedDeviceContext.SelectedMode = SelectedPage;
             SetSelectedModeButton(0);
             if (slot == 0)
             {
@@ -55,7 +60,17 @@ namespace DexManager.Forms
                 _flexDisplayBox.Enabled = true;
                 LayoutStartAppControls(true);
             }
+            SetButtonPrimary(_mirrorAction, _mirrorMode);
+            if (_mirrorMode)
+            {
+                SetSelectedModeButton(MirrorPage);
+                _modeHintLabel.Text = LocalText("휴대폰 미러링", "Mirror phone");
+                _startButton.Text = LocalText("미러링 시작", "Start mirroring");
+                _stopButton.Text = LocalText("미러링 중지", "Stop mirroring");
+                _flexDisplayBox.Visible = true;
+            }
             LoadRunSettings();
+            _resolutionBox.Enabled = _dpiBox.Enabled = _maxFpsBox.Enabled = !_mirrorMode;
             SetAppProfileControlsVisible(slot > 0);
             LayoutDesktopContent();
             UpdateRunningState();
@@ -149,6 +164,7 @@ namespace DexManager.Forms
 
         private bool IsSelectedModeRunning()
         {
+            if (_mirrorMode) return !string.IsNullOrEmpty(_selectedDeviceIdentity) && _mirrors.ContainsKey(_selectedDeviceIdentity);
             return _selectedMode == 0
                 ? _scrcpyService.IsRunning
                 : _singleWindowService.IsRunning(_selectedMode);
@@ -182,6 +198,7 @@ namespace DexManager.Forms
                 return;
             }
 
+            if (_mirrorMode) { _mirrorDirty = true; return; }
             _modeSettingsDirty[_selectedMode] = true;
             UpdateApplySettingsLink();
         }
@@ -190,7 +207,7 @@ namespace DexManager.Forms
         {
             if (_applySettingsLink == null) return;
             _applySettingsLink.Visible =
-                IsSelectedModeRunning() &&
+                !_mirrorMode && IsSelectedModeRunning() &&
                 _modeSettingsDirty[_selectedMode];
         }
 

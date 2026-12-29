@@ -33,7 +33,7 @@ namespace DexManager.Forms
         internal IntPtr TargetHandle { get; private set; }
     }
 
-    internal sealed class MiniControlBarForm : Form
+    internal sealed partial class MiniControlBarForm : Form
     {
         private const int BarWidth = 44;
         private const int ButtonSize = 36;
@@ -57,23 +57,37 @@ namespace DexManager.Forms
         };
         private readonly MiniTransportView _connectionView;
         private readonly MiniControlButton _collapseButton;
+        private readonly Panel _bodyPanel;
+        private readonly ThemedCheckBox _autoHideToggle;
         private ThemePalette _theme;
         private bool _collapsed;
+        private bool _updatingAutoHide;
 
         internal MiniControlBarForm(
             IntPtr targetHandle,
             AppTheme theme,
             string captureHotkey)
+            : this(targetHandle, theme, captureHotkey, false)
+        {
+        }
+
+        internal MiniControlBarForm(IntPtr targetHandle, AppTheme theme,
+            string captureHotkey, bool translucent)
         {
             _targetHandle = targetHandle;
+            _useLayeredSurface = translucent;
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
             TopMost = false;
             Size = new Size(BarWidth, BarWidth);
+            _bodyPanel = new Panel { AutoScroll = false, TabStop = false };
+            Controls.Add(_bodyPanel);
             _connectionView = new MiniTransportView { Size = new Size(ButtonSize, 26) };
-            Controls.Add(_connectionView);
+            _bodyPanel.Controls.Add(_connectionView);
+            _connectionView.MouseLeave += delegate { DismissTip(_connectionView); };
+            _connectionView.Invalidated += delegate { _surfaceDirty = true; };
 
             AddCommandButton(
                 MiniControlBarCommand.ScreenOff,
@@ -114,17 +128,76 @@ namespace DexManager.Forms
             };
             Controls.Add(_collapseButton);
 
+            _autoHideToggle = new ThemedCheckBox
+            {
+                Text = string.Empty,
+                Size = new Size(BarWidth, 20),
+                ToggleScale = 0.7F,
+                CenterToggle = true,
+                NonActivatingClick = true,
+                TabStop = false,
+                Cursor = Cursors.Hand,
+                AccessibleName = LocalizationService.Get("MiniBar.AutoHide")
+            };
+            _autoHideToggle.CheckedChanged += delegate
+            {
+                if (_updatingAutoHide) return;
+                var handler = AutoHideChanged;
+                if (handler != null) handler(this, EventArgs.Empty);
+            };
+            Controls.Add(_autoHideToggle);
+            _autoHideToggle.MouseLeave += delegate { DismissTip(_autoHideToggle); };
+            _autoHideToggle.Invalidated += delegate { _surfaceDirty = true; };
+
             ApplyTheme(theme);
             LayoutButtons();
         }
 
         internal event EventHandler<MiniControlBarCommandEventArgs>
             CommandRequested;
+        internal event EventHandler AutoHideChanged;
+
+        internal bool AutoHideEnabled { get { return _autoHideToggle.Checked; } }
+
+        private void SetChangingTip(Control target, string text)
+        {
+            if (_toolTip.GetToolTip(target) == text) return;
+            DismissTip(target);
+            _toolTip.SetToolTip(target, text);
+        }
+
+        private void DismissTip(Control target)
+        {
+            if (target != null && target.IsHandleCreated && !target.IsDisposed && !Disposing)
+                _toolTip.Hide(target);
+        }
+
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            if (!Visible && !Disposing && _toolTip != null)
+            {
+                _toolTip.Active = false;
+            }
+            else if (Visible && !Disposing && _toolTip != null)
+            {
+                _toolTip.Active = true;
+            }
+            base.OnVisibleChanged(e);
+        }
+
+        internal void SetAutoHide(bool enabled)
+        {
+            _updatingAutoHide = true;
+            try { _autoHideToggle.Checked = enabled; }
+            finally { _updatingAutoHide = false; }
+            SetChangingTip(_autoHideToggle, LocalizationService.Get(enabled
+                ? "MiniBar.AutoHideOn" : "MiniBar.AutoHideOff"));
+        }
 
         internal void SetConnectionState(bool usb, bool wifi)
         {
             _connectionView.SetState(usb, wifi);
-            _toolTip.SetToolTip(_connectionView, usb && wifi ? "USB + Wi-Fi" :
+            SetChangingTip(_connectionView, usb && wifi ? "USB + Wi-Fi" :
                 usb ? "USB" : wifi ? "Wi-Fi" : LocalizationService.Get("Device.Disconnected"));
         }
 
@@ -144,6 +217,7 @@ namespace DexManager.Forms
             {
                 var parameters = base.CreateParams;
                 parameters.ExStyle |= WsExNoActivate | WsExToolWindow;
+                if (_useLayeredSurface) parameters.ExStyle |= 0x00080000;
                 return parameters;
             }
         }
@@ -152,7 +226,14 @@ namespace DexManager.Forms
         {
             _theme = ThemeColors.Resolve(theme);
             BackColor = _theme.CardBackground;
-            if (_connectionView != null) _connectionView.ForeColor = _theme.TextSecondary;
+            _bodyPanel.BackColor = _theme.CardBackground;
+            _autoHideToggle.BackColor = _theme.CardBackground;
+            _autoHideToggle.ThemeOverride = _theme;
+            if (_connectionView != null)
+            {
+                _connectionView.ForeColor = _useLayeredSurface ? (_theme.IsDark ? Color.White : Color.Black) : _theme.TextSecondary;
+                _connectionView.IconOutline = _useLayeredSurface ? (Color?)(_theme.IsDark ? Color.Black : Color.White) : null;
+            }
             foreach (var button in _commandButtons)
                 button.ApplyTheme(_theme);
             if (_collapseButton != null)
@@ -189,6 +270,7 @@ namespace DexManager.Forms
 
         protected override void OnSizeChanged(EventArgs e)
         {
+            _surfaceDirty = true;
             base.OnSizeChanged(e);
             if (ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
 
@@ -235,7 +317,7 @@ namespace DexManager.Forms
                 }
             };
             _commandButtons.Add(button);
-            Controls.Add(button);
+            _bodyPanel.Controls.Add(button);
         }
 
         private MiniControlButton CreateButton(
@@ -249,6 +331,7 @@ namespace DexManager.Forms
                 Cursor = Cursors.Hand,
                 TabStop = false
             };
+            button.Invalidated += delegate { _surfaceDirty = true; };
             _toolTip.SetToolTip(
                 button,
                 toolTipValues != null && toolTipValues.Length > 0
@@ -290,9 +373,15 @@ namespace DexManager.Forms
                     top += ButtonSize + ButtonGap;
                 }
             }
-            _collapseButton.Location = new Point(BarPadding, top);
-            top += ButtonSize + BarPadding;
-            ClientSize = new Size(BarWidth, top);
+            var bodyHeight = _collapsed ? 0 : top;
+            var width = BarWidth;
+            _bodyPanel.Visible = !_collapsed;
+            _bodyPanel.Bounds = new Rectangle(0, 0, width, bodyHeight);
+            _collapseButton.Location = new Point((width - ButtonSize) / 2,
+                bodyHeight + BarPadding);
+            _autoHideToggle.Location = new Point((width - BarWidth) / 2,
+                _collapseButton.Bottom + ButtonGap);
+            ClientSize = new Size(width, _autoHideToggle.Bottom + BarPadding);
         }
 
         private static GraphicsPath CreateRoundedRectangle(
@@ -323,6 +412,7 @@ namespace DexManager.Forms
     internal sealed class MiniTransportView : Control
     {
         private bool _usb, _wifi;
+        internal Color? IconOutline { get; set; }
         internal MiniTransportView()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor |
@@ -338,13 +428,25 @@ namespace DexManager.Forms
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
+            DrawSurface(e.Graphics);
+        }
+
+        internal void DrawSurface(Graphics graphics)
+        {
             if (_usb && _wifi)
             {
-                DesktopSurface.DrawIcon(e.Graphics, UiSymbol.Usb, new Rectangle(1, (Height - 16) / 2, 16, 16), ForeColor);
-                DesktopSurface.DrawIcon(e.Graphics, UiSymbol.Wifi, new Rectangle(19, (Height - 16) / 2, 16, 16), ForeColor);
+                DrawTransportIcon(graphics, UiSymbol.Usb, new Rectangle(1, (Height - 16) / 2, 16, 16));
+                DrawTransportIcon(graphics, UiSymbol.Wifi, new Rectangle(19, (Height - 16) / 2, 16, 16));
             }
-            else DesktopSurface.DrawIcon(e.Graphics, _usb ? UiSymbol.Usb : _wifi ? UiSymbol.Wifi : UiSymbol.Link,
-                new Rectangle((Width - 20) / 2, (Height - 20) / 2, 20, 20), ForeColor);
+            else DrawTransportIcon(graphics, _usb ? UiSymbol.Usb : _wifi ? UiSymbol.Wifi : UiSymbol.Link,
+                new Rectangle((Width - 20) / 2, (Height - 20) / 2, 20, 20));
+        }
+        private void DrawTransportIcon(Graphics graphics, UiSymbol symbol, Rectangle bounds)
+        {
+            if (IconOutline.HasValue)
+                MiniBarIconPainter.DrawOutlined(graphics, ForeColor, IconOutline.Value,
+                    color => DesktopSurface.DrawIcon(graphics, symbol, bounds, color));
+            else DesktopSurface.DrawIcon(graphics, symbol, bounds, ForeColor);
         }
     }
 
@@ -431,23 +533,45 @@ namespace DexManager.Forms
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            DrawSurface(e.Graphics, 255);
+        }
+
+        internal void DrawSurface(Graphics graphics, int backgroundAlpha)
+        {
+            graphics.SmoothingMode = SmoothingMode.None;
             var fill = _pressed
                 ? _theme.AccentSoft
                 : _hovered
                     ? _theme.CardSoft
                     : _theme.CardBackground;
-            using (var brush = new SolidBrush(fill))
-                e.Graphics.FillRectangle(brush, ClientRectangle);
+            var composition = graphics.CompositingMode;
+            graphics.CompositingMode = CompositingMode.SourceCopy;
+            using (var brush = new SolidBrush(Color.FromArgb(backgroundAlpha, fill)))
+                graphics.FillRectangle(brush, ClientRectangle);
+            graphics.CompositingMode = composition;
+            graphics.SmoothingMode = SmoothingMode.AntiAlias;
 
+            var translucent = backgroundAlpha < 255;
             var color = _hovered
                 ? _theme.Accent
-                : _theme.TextSecondary;
+                : translucent ? (_theme.IsDark ? Color.White : Color.Black) : _theme.TextSecondary;
+            if (translucent)
+            {
+                MiniBarIconPainter.DrawOutlined(graphics, color, _theme.IsDark ? Color.Black : Color.White,
+                    tint => {
+                        using (var pen = new Pen(tint, 2.1F))
+                        {
+                            pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round;
+                            DrawIcon(graphics, pen, tint);
+                        }
+                    });
+                return;
+            }
             using (var pen = new Pen(color, 1.8F))
             {
                 pen.StartCap = LineCap.Round;
                 pen.EndCap = LineCap.Round;
-                DrawIcon(e.Graphics, pen, color);
+                DrawIcon(graphics, pen, color);
             }
         }
 

@@ -15,7 +15,7 @@
   <data name="StoreGuideReadFailed" xml:space="preserve"><value>설명서 파일을 읽지 못했습니다: {0}</value></data>
   <data name="FirstRunDialogTitle" xml:space="preserve"><value>DX Manager를 시작하기 전에</value></data>
   <data name="FirstRunDialogIntro" xml:space="preserve"><value>DX Manager는 연결한 Galaxy 휴대폰을 제어하기 위해 Android 개발자 옵션과 ADB(USB 또는 무선 디버깅)를 사용합니다.</value></data>
-  <data name="FirstRunDialogDisplay" xml:space="preserve"><value>DeX 및 단일창 실행 시 개발자 옵션의 보조 디스플레이 시뮬레이션 설정을 변경하여 가상 화면을 만들고 제거합니다.</value></data>
+  <data name="FirstRunDialogDisplay" xml:space="preserve"><value>선택한 DeX 방식에 따라 네이티브 DeX 화면을 만들거나 개발자 옵션의 보조 디스플레이 시뮬레이션 설정을 사용합니다. 단일창은 scrcpy가 별도 가상 화면을 만듭니다.</value></data>
   <data name="FirstRunDialogPower" xml:space="preserve"><value>선택한 실행 옵션에 따라 휴대폰 화면과 절전모드 설정도 일시적으로 변경될 수 있습니다.</value></data>
   <data name="FirstRunDialogRecovery" xml:space="preserve"><value>연결 해제, 프로그램 강제 종료 또는 Windows 종료 과정에서 가상 화면이나 변경된 설정이 휴대폰에 남을 수 있습니다. 도움말 또는 DX Companion 앱에서 정리 방법을 확인할 수 있습니다.</value></data>
   <data name="FirstRunDialogCompanion" xml:space="preserve"><value>DX Companion 앱은 선택 기능이며 사용자가 직접 요청할 때만 설치됩니다.</value></data>
@@ -70,7 +70,16 @@
   <data name="StartupStatusEnabledByPolicy" xml:space="preserve"><value>Windows 정책에 의해 자동 실행이 켜져 있습니다.</value></data>
   <data name="StartupStatusError" xml:space="preserve"><value>Windows 자동 실행 상태를 변경하지 못했습니다.</value></data>
   <data name="GeneralMiniBarExpander.Header" xml:space="preserve"><value>미니 컨트롤바</value></data>
-  <data name="GeneralMiniBarExpander.Description" xml:space="preserve"><value>Scrcpy 창 옆에 컨트롤바를 표시합니다.</value></data>
+  <data name="GeneralMiniBarExpander.Description" xml:space="preserve"><value>Scrcpy 창에 컨트롤바를 표시합니다.</value></data>
+  <data name="GeneralMiniBarInsideCard.Header" xml:space="preserve"><value>미니바를 창 안에 표시</value></data>
+  <data name="GeneralMiniBarInsideCard.Description" xml:space="preserve"><value>Scrcpy 화면의 안쪽 가장자리에 표시합니다.</value></data>
+  <data name="GeneralMiniBarAutoHideCard.Header" xml:space="preserve"><value>미니바 자동 숨김</value></data>
+  <data name="GeneralMiniBarAutoHideCard.Description" xml:space="preserve"><value>가장자리에 마우스를 대면 표시합니다. HID는 Alt로 PC 커서를 꺼내 사용합니다.</value></data>
+  <data name="GeneralRememberWindowPositionCard.Header" xml:space="preserve"><value>마지막 종료한 위치 기억하기</value></data>
+  <data name="GeneralRememberWindowPositionCard.Description" xml:space="preserve"><value>휴대폰별 DeX·단일창 1~3의 창 위치를 다음 실행에 복원합니다.</value></data>
+  <data name="GeneralResetWindowPositionsCard.Header" xml:space="preserve"><value>저장된 위치 초기화</value></data>
+  <data name="GeneralResetWindowPositionsCard.Description" xml:space="preserve"><value>모든 휴대폰의 DeX·단일창 위치 기록을 지웁니다.</value></data>
+  <data name="ResetWindowPositionsButton.Content" xml:space="preserve"><value>모두 초기화</value></data>
   <data name="CommonEnabled.Text" xml:space="preserve"><value>사용</value></data>
   <data name="GeneralMiniBarSideCard.Header" xml:space="preserve"><value>미니 컨트롤바 위치</value></data>
   <data name="GeneralMiniBarSideCard.Description" xml:space="preserve"><value>컨트롤바를 붙일 위치를 선택합니다.</value></data>
@@ -166,7 +175,7 @@
   <data name="InputEnterModeCard.Description" xml:space="preserve"><value>입력 방식을 선택합니다.</value></data>
   <data name="InputDiagnosticsCard.Header" xml:space="preserve"><value>키보드 진단 로그</value></data>
   <data name="InputDiagnosticsCard.Description" xml:space="preserve"><value>문제 분석이 필요할 때만 상세 키 이벤트를 세션 로그에 기록합니다.</value></data>
-  <data name="InputCompatibilityNote.Text" xml:space="preserve"><value>Scrcpy 5.0.1(SDL3)의 오른쪽 Shift 호환 보정은 실행 중인 Scrcpy 창에서 자동으로 적용됩니다.</value></data>
+  <data name="InputCompatibilityNote.Text" xml:space="preserve"><value>Scrcpy 5.2(SDL3)의 오른쪽 Shift 호환 보정은 실행 중인 Scrcpy 창에서 자동으로 적용됩니다.</value></data>
   <data name="CommonEnabledInputHangul.Text" xml:space="preserve"><value>사용</value></data>
   <data name="CommonEnabledInputRightWindows.Text" xml:space="preserve"><value>사용</value></data>
   <data name="CommonEnabledInputShiftSpace.Text" xml:space="preserve"><value>사용</value></data>
@@ -626,7 +635,7 @@ Companion 앱: {3} {4}
   <data name="AboutDeveloperText.Text" xml:space="preserve"><value>개발자: maze</value></data>
   <data name="AboutCopyrightText.Text" xml:space="preserve"><value>Copyright © 2026 maze</value></data>
   <data name="AboutLicenseText.Text" xml:space="preserve"><value>DX Manager는 MIT License 조건으로 제공됩니다.</value></data>
-  <data name="AboutScrcpyText.Text" xml:space="preserve"><value>이 프로그램은 scrcpy 5.0.1을 포함하고 사용합니다. scrcpy는 Genymobile과 Romain Vimont가 Apache License 2.0으로 배포하는 오픈소스 소프트웨어입니다. 네이티브 DeX 헬퍼에 포함된 ScrcpyDeX v1.1 코드에도 같은 라이선스가 적용됩니다.</value></data>
+  <data name="AboutScrcpyText.Text" xml:space="preserve"><value>이 프로그램은 scrcpy 5.2을 포함하고 사용합니다. scrcpy는 Genymobile과 Romain Vimont가 Apache License 2.0으로 배포하는 오픈소스 소프트웨어입니다. 네이티브 DeX 헬퍼에 포함된 ScrcpyDeX v1.1 코드에도 같은 라이선스가 적용됩니다.</value></data>
   <data name="AboutLibrariesText.Text" xml:space="preserve"><value>동봉된 FFmpeg 라이브러리는 LGPL v2.1 이상, SDL3는 zlib, libusb는 LGPL v2.1 이상에 따라 배포됩니다. 자세한 내용은 제3자 라이선스를 확인하십시오.</value></data>
   <data name="AboutSamsungText.Text" xml:space="preserve"><value>이 프로그램은 호환되는 Samsung 장치에서 Samsung DeX 기능과 함께 동작하지만 Samsung Electronics가 제작, 후원, 보증 또는 배포하는 제품이 아닙니다. Samsung 및 Samsung DeX는 각 권리자의 상표입니다.</value></data>
   <data name="AboutDisclaimerText.Text" xml:space="preserve"><value>사용자는 DX Manager를 통해 Android 개발자 옵션과 ADB를 사용하거나 장치 설정을 변경할 때 관련 법률, 기기 보증 조건 및 소속 조직의 정책을 준수할 책임이 있습니다. 법률이 허용하는 범위에서 개발자는 이 프로그램의 사용 또는 오용으로 발생한 데이터 손실, 설정 변경, 기기 오작동 및 기타 직접·간접 손해에 책임을 지지 않습니다.</value></data>
@@ -651,27 +660,60 @@ Companion 앱: {3} {4}
   <data name="ConnectionNativeBluetoothAudio.Description" xml:space="preserve"><value>DeX 연결 후 사용하던 Bluetooth 오디오 장치로 되돌립니다.</value></data>
 <data name="ExperimentalFpsWarningTitle" xml:space="preserve"><value>120 FPS 사용 경고</value></data>
 <data name="ExperimentalFpsWarningAccept" xml:space="preserve"><value>확인하고 120 FPS 사용</value></data>
-<data name="ExperimentalFpsScreenWarning" xml:space="preserve"><value>120 FPS 모드는 휴대폰 화면을 반드시 켜두어야 합니다. ‘폰 화면 끄기’ 옵션은 자동으로 해제되며, 이 모드에서는 사용할 수 없습니다.</value></data>
-<data name="ExperimentalFpsRiskWarning" xml:space="preserve"><value>발열과 배터리 소모가 증가합니다. OLED 화면에 고정 이미지를 장시간 표시하면 영구적인 잔상인 번인이 발생할 수 있습니다.</value></data>
-<data name="ExperimentalFpsCareWarning" xml:space="preserve"><value>장시간 사용하거나 켜둔 채 방치하지 마세요. 휴대폰이 과열되면 사용을 중단하세요.</value></data>
-<data name="ExperimentalFpsLimitWarning" xml:space="preserve"><value>실험적 최대 FPS 설정입니다. 실제 FPS는 기기·앱·입력 상태에 따라 낮아질 수 있으며, 120 FPS 고정 동작을 보장하지 않습니다.</value></data>
+<data name="ExperimentalFpsScreenWarning" xml:space="preserve"><value>네이티브 DeX의 120프레임은 실험적 기능입니다. ‘폰 화면 끄기’를 선택하면 휴대폰 화면을 검게 가리는 화면 커튼을 사용합니다. 선택한 DeX 실행 방식은 유지합니다.</value></data>
+<data name="ExperimentalFpsRiskWarning" xml:space="preserve"><value>네이티브 화면 커튼은 같은 휴대폰의 DeX·단일창에 함께 적용됩니다. 기본 단축키 Alt+O로 가리고 Alt+Shift+O로 다시 표시합니다. 연결이 끊기면 커튼을 해제합니다.</value></data>
+<data name="ExperimentalFpsCareWarning" xml:space="preserve"><value>발열과 배터리 소모가 증가할 수 있습니다. 화면 커튼은 화면을 검게 가리면서 화면 처리를 유지하므로 일반적인 화면 전원 끄기와 동작이 다릅니다.</value></data>
+<data name="ExperimentalFpsLimitWarning" xml:space="preserve"><value>120프레임과 화면 커튼은 실험적 기능입니다. 실제 프레임은 휴대폰과 앱에 따라 달라집니다. 화면 커튼을 지원하지 않으면 휴대폰 화면을 켜둡니다.</value></data>
 <data name="ExperimentalFpsOption" xml:space="preserve"><value>120 (실험적)</value></data>
-<data name="ConnectionNative120AutoSwitch.Header" xml:space="preserve"><value>120 FPS 실행 시 보조 방식으로 자동 전환</value></data>
-<data name="ConnectionNative120AutoSwitch.Description" xml:space="preserve"><value>실행 방식 안내를 생략합니다. 매 실행의 120 FPS 사용 경고는 계속 표시합니다.</value></data>
 <data name="DiagnosticsAutoSaveLogs.Header" xml:space="preserve"><value>세션 로그 자동 저장</value></data>
 <data name="DiagnosticsAutoSaveLogs.Description" xml:space="preserve"><value>프로그램의 logs 폴더에 세션·진단 로그를 저장합니다. 기본값은 꺼짐입니다.</value></data>
 <data name="DiagnosticsEnvironmentText.Text" xml:space="preserve"><value>검사를 시작하지 않았습니다.</value></data>
   <data name="InputHotkeyHint.Text" xml:space="preserve"><value>보조키가 아닌 키를 함께 눌러 단축키를 지정하세요.</value></data>
   <data name="CommonToggleOn.Text" xml:space="preserve"><value>켬</value></data>
   <data name="CommonToggleOff.Text" xml:space="preserve"><value>끔</value></data>
+  <data name="UpdateNoticeTray" xml:space="preserve"><value>네이티브 DeX 120 FPS, 휴대폰 미러링, QR 페어링을 추가했습니다. 클릭하면 전체 변경사항을 볼 수 있습니다.</value></data>
   <data name="UpdateNoticeTitle" xml:space="preserve"><value>DX Manager {0} 변경사항</value></data>
-  <data name="UpdateNoticeIntro" xml:space="preserve"><value>DX Manager {0}에서는 휴대폰을 충전기에 연결하지 않아도 Wi-Fi 네이티브 DeX에서 잠자기 방지가 작동합니다.</value></data>
-  <data name="UpdateNoticeFps" xml:space="preserve"><value>• 네이티브 DeX를 기본 실행 방식으로 사용합니다. 연결이 끊기면 약 30초 동안 같은 휴대폰의 재연결을 기다립니다.</value></data>
-  <data name="UpdateNoticeScreenOff" xml:space="preserve"><value>• 120 FPS DeX는 동의한 실행에 보조 디스플레이 방식을 사용합니다.</value></data>
-  <data name="UpdateNoticeScrcpy" xml:space="preserve"><value>• 새 설정에서는 수동 Enter / Shift+Enter 전환이 켜집니다. AI 앱 자동 줄바꿈은 설정에서 켤 수 있습니다.</value></data>
-  <data name="UpdateNoticeCompanion" xml:space="preserve"><value>• 공용 DX Companion {1}을 포함합니다. 설정 → Companion에서 설치된 버전을 확인할 수 있습니다.</value></data>
+  <data name="UpdateNoticeIntro" xml:space="preserve"><value>DX Manager {0}의 새로운 기능입니다.</value></data>
+  <data name="UpdateNoticeFps" xml:space="preserve"><value>• 네이티브 DeX에서 보조 디스플레이 방식으로 전환하지 않고 최대 120 FPS를 사용할 수 있습니다.</value></data>
+  <data name="UpdateNoticeScreenOff" xml:space="preserve"><value>• 화면 커튼으로 네이티브 DeX에서 120 FPS를 사용하면서 휴대폰 화면을 검게 가릴 수 있습니다.</value></data>
+  <data name="UpdateNoticeMirroring" xml:space="preserve"><value>• 휴대폰 미러링 모드에서 휴대폰 화면을 PC로 보고 조작할 수 있습니다.</value></data>
+  <data name="UpdateNoticeTelemetry" xml:space="preserve"><value>• 메인 화면과 실행 창 제목 표시줄에 배터리 잔량, 온도, 연결 상태를 실시간으로 표시합니다.</value></data>
+  <data name="UpdateNoticeWireless" xml:space="preserve"><value>• QR 코드 페어링을 추가하고 무선 연결과 재연결을 개선했습니다.</value></data>
+  <data name="UpdateNoticeConvenience" xml:space="preserve"><value>• 마지막 창 위치를 기억하고 미니 컨트롤바를 개선했습니다. 비디오 코덱도 선택할 수 있습니다.</value></data>
+  <data name="UpdateNoticeFixes" xml:space="preserve"><value>• 기타 버그를 수정하고 안정성을 개선했습니다.</value></data>
   <data name="UpdateNoticeConfirm" xml:space="preserve"><value>확인</value></data>
   <data name="ConnectionUsb.Content" xml:space="preserve"><value>USB</value></data>
   <data name="ConnectionWireless.Content" xml:space="preserve"><value>Wi-Fi</value></data>
   <data name="DiagnosticsReportStatusText.Text" xml:space="preserve"><value>민감한 값을 가린 보고서를 저장합니다.</value></data>
+  <data name="ExperimentalFpsLegacyScreenWarning" xml:space="preserve"><value>보조 디스플레이 모드의 120프레임은 휴대폰 화면을 켜둔 상태에서 사용합니다. 120프레임을 선택하면 폰 화면 끄기 실행 옵션을 비활성화합니다.</value></data>
+  <data name="ExperimentalFpsLegacyRiskWarning" xml:space="preserve"><value>휴대폰 화면을 수동으로 끄거나 휴대폰이 잠들면 프레임이 낮아질 수 있습니다. 30 또는 60 프레임을 선택하면 폰 화면 끄기 옵션이 활성화됩니다.</value></data>
+  <data name="ExperimentalFpsLegacyCareWarning" xml:space="preserve"><value>발열과 배터리 소모가 증가할 수 있습니다. OLED 화면에 고정된 이미지를 장시간 표시하면 잔상이 남을 수 있으니 켜둔 채 오래 방치하지 마세요.</value></data>
+  <data name="ExperimentalFpsLegacyLimitWarning" xml:space="preserve"><value>120프레임은 실험적 최대 FPS 설정입니다. 실제 프레임은 휴대폰과 앱, 화면의 움직임에 따라 달라집니다.</value></data>
+  <data name="ExperimentalFpsSingleScreenWarning" xml:space="preserve"><value>단일창 모드의 120프레임은 휴대폰 화면을 켜둔 상태에서 사용합니다. 120프레임을 선택하면 폰 화면 끄기 실행 옵션을 비활성화합니다.</value></data>
+  <data name="ExperimentalFpsWarningRead" xml:space="preserve"><value>이 경고를 읽었습니다.</value></data>
+  <data name="ExperimentalFpsConsentSaveFailed" xml:space="preserve"><value>120프레임 경고 동의를 저장하지 못했습니다. 다음 실행에 경고가 다시 표시됩니다.</value></data>
+  <data name="ExperimentalFpsSingleNativeScreenWarning" xml:space="preserve"><value>단일창 모드의 120프레임은 실험적 기능입니다. 같은 휴대폰에서 네이티브 DeX가 실행 중이므로 ‘폰 화면 끄기’를 선택하면 화면 커튼을 사용합니다.</value></data>
+  <data name="SensorQr.Content" xml:space="preserve"><value>QR 페어링</value></data>
+  <data name="SensorTls.Content" xml:space="preserve"><value>USB → Wi-Fi (TLS)</value></data>
+  <data name="SensorTlsCard.Header" xml:space="preserve"><value>암호화 연결</value></data>
+  <data name="SensorTlsCard.Description" xml:space="preserve"><value>휴대폰의 무선 디버깅을 켜세요.</value></data>
+  <data name="SensorQrPrompt" xml:space="preserve"><value>휴대폰 개발자 옵션 → 무선 디버깅 → QR 코드로 기기 페어링에서 2분 안에 스캔하세요.</value></data>
+  <data name="SensorQrBusy" xml:space="preserve"><value>휴대폰을 찾았습니다. 페어링 중입니다.</value></data>
+  <data name="SensorQrRetry" xml:space="preserve"><value>새 QR 코드로 다시 시도하세요.</value></data>
+  <data name="SensorTlsHelp" xml:space="preserve"><value>무선 디버깅을 켜고 QR 페어링을 먼저 진행하세요.</value></data>
+  <data name="PairPortHint" xml:space="preserve"><value>휴대폰에 표시된 페어링 포트를 입력하세요.</value></data>
+  <data name="SettingsNavSponsor.Content" xml:space="preserve"><value>후원하기</value></data>
+  <data name="SponsorHeading.Text" xml:space="preserve"><value>DX Manager 개발 후원</value></data>
+  <data name="SponsorLine.Text" xml:space="preserve"><value>DeX는 갤럭시로 돌아가고, 개발자는 커피로 돌아갑니다.</value></data>
+  <data name="SponsorInvite.Text" xml:space="preserve"><value>DX Manager가 유용하셨다면 커피 한 잔으로 응원해 주세요.</value></data>
+  <data name="SponsorDetails.Text" xml:space="preserve"><value>후원해 주신 소중한 마음은 개발과 유지보수, 그리고 개발자의 카페인 보충에 사용됩니다.</value></data>
+  <data name="SponsorThanks.Text" xml:space="preserve"><value>DX Manager를 사용해 주셔서 감사합니다.</value></data>
+  <data name="SponsorFailed" xml:space="preserve"><value>후원 페이지를 열 수 없습니다.</value></data>
+  <data name="ConnectionPairingPortBox.PlaceholderText" xml:space="preserve"><value>페어링 포트</value></data>
+  <data name="WirelessResetCard.Header" xml:space="preserve"><value>무선 연결 초기화</value></data>
+  <data name="WirelessResetCard.Description" xml:space="preserve"><value>선택한 휴대폰의 저장된 주소와 포트를 지우고 USB로 전환합니다.</value></data>
+  <data name="WirelessResetButton.Content" xml:space="preserve"><value>무선 연결 초기화</value></data>
+  <data name="WirelessResetConfirm" xml:space="preserve"><value>무선 연결이 끊기고 저장한 주소와 포트가 삭제됩니다. 연결 방식은 USB로 바뀝니다. 휴대폰의 페어링 기록과 다른 설정은 유지됩니다.</value></data>
+  <data name="WirelessResetDone" xml:space="preserve"><value>무선 연결을 초기화하고 USB로 전환했습니다.</value></data>
+  <data name="WirelessResetPartial" xml:space="preserve"><value>무선 설정을 초기화했습니다. 기존 무선 연결 해제는 확인하지 못했습니다.</value></data>
 </root>

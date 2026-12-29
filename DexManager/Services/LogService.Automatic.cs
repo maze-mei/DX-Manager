@@ -70,7 +70,7 @@ namespace DexManager.Services
 
         public void ConfigureAutomaticLogs(bool enabled,string applicationDirectory)
         {
-            if(enabled){EnableAutomaticLogs(applicationDirectory);return;}
+            if(enabled || PortableOnboardingService.PreviewAutomaticLogs){EnableAutomaticLogs(applicationDirectory);return;}
             AutomaticLogWriter writer;
             lock(_syncRoot){writer=_automaticLogs;_automaticLogs=null;}
             if(writer!=null)writer.Complete(2000);

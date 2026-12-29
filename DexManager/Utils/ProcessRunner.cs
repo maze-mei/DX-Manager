@@ -25,6 +25,12 @@ namespace DexManager.Utils
             _logService = logService;
         }
 
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern int GetSystemMetrics(int index);
+
+        // ADB can be launched by a worker before the UI receives WM_QUERYENDSESSION.
+        internal static bool WindowsEndingSession { get { return GetSystemMetrics(0x2000) != 0; } }
+
         public bool IsShutdownRequested
         {
             get
@@ -32,7 +38,15 @@ namespace DexManager.Utils
                 return Interlocked.CompareExchange(
                     ref _shutdownRequested,
                     0,
-                    0) != 0;
+                    0) != 0 || WindowsEndingSession;
+            }
+        }
+
+        internal bool StartStreamProcess(Process process)
+        {
+            lock (_lifecycleSync)
+            {
+                return !IsShutdownRequested && process.Start();
             }
         }
 
@@ -55,8 +69,11 @@ namespace DexManager.Utils
 
         public void BlockNewProcessesForWindowsShutdown()
         {
-            if (Interlocked.Exchange(ref _shutdownRequested, 1) != 0)
-                return;
+            lock (_lifecycleSync)
+            {
+                if (Interlocked.Exchange(ref _shutdownRequested, 1) != 0)
+                    return;
+            }
             _logService.Info(LocalizationService.Get(
                 "Log.Process.ShutdownRequested"));
         }
@@ -125,8 +142,10 @@ namespace DexManager.Utils
             string workingDirectory,
             int timeoutMs,
             bool writeLog,
-            Encoding outputEncoding)
+            Encoding outputEncoding,
+            CancellationToken cancellation = default(CancellationToken))
         {
+            cancellation.ThrowIfCancellationRequested();
             if (IsShutdownRequested)
                 return CreateCanceledResult(fileName, arguments);
             if (string.IsNullOrWhiteSpace(fileName))
@@ -194,7 +213,20 @@ namespace DexManager.Utils
                 process.BeginOutputReadLine();
                 process.BeginErrorReadLine();
 
-                var timedOut = !process.WaitForExit(timeoutMs);
+                // Poll only cancelable QR commands. Never block the form's close handler
+                // waiting for a slow or unreachable phone, or kill the shared ADB server.
+                if (cancellation.CanBeCanceled)
+                {
+                    var deadline = Stopwatch.StartNew();
+                    while (!cancellation.IsCancellationRequested && deadline.ElapsedMilliseconds < timeoutMs)
+                        if (process.WaitForExit(75)) break;
+                    if (cancellation.IsCancellationRequested)
+                    {
+                        TryTerminateProcess(process);
+                        cancellation.ThrowIfCancellationRequested();
+                    }
+                }
+                var timedOut = !process.WaitForExit(cancellation.CanBeCanceled ? 0 : timeoutMs);
                 var terminated = !timedOut;
                 if (timedOut)
                 {

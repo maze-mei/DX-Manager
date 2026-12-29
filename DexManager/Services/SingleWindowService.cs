@@ -82,6 +82,7 @@ namespace DexManager.Services
         }
 
         public event EventHandler RunningChanged;
+        internal ScrcpyWindowPositionService WindowPositions { get; set; }
 
         public string DeviceDisplayName
         {
@@ -152,7 +153,74 @@ namespace DexManager.Services
         }
 
         private readonly Dictionary<int, int> _runningMaxFps = new Dictionary<int, int>();
+        private readonly Dictionary<int, string> _startedPackages = new Dictionary<int, string>();
+        internal bool IsStartPackageRunning(string package)
+        {
+            lock (_syncRoot)
+            {
+                foreach (var entry in _processes)
+                {
+                    string started;
+                    if (_startedPackages.TryGetValue(entry.Key, out started) && started == package &&
+                        IsProcessRunning(entry.Value)) return true;
+                }
+                return false;
+            }
+        }
+        private readonly Dictionary<int, int[]> _screenShortcutModifiers = new Dictionary<int, int[]>();
+        internal int[] ShortcutKeys(IntPtr window, int pid)
+        {
+            var mirror = MatchMirror(window);
+            if (mirror != null && mirror.Pid == pid) return ScrcpyScreenShortcut.PreferredKeys(mirror.Modifiers);
+            lock (_syncRoot)
+            {
+                foreach (var pair in _processes)
+                {
+                    IntPtr handle; int[] alternatives;
+                    if (_windowHandles.TryGetValue(pair.Key, out handle) && handle == window &&
+                        IsProcessRunning(pair.Value) && pair.Value.Id == pid &&
+                        _screenShortcutModifiers.TryGetValue(pair.Key, out alternatives))
+                        return ScrcpyScreenShortcut.PreferredKeys(alternatives);
+                }
+                return null;
+            }
+        }
+        internal bool IsScreenShortcut(IntPtr window, Func<int, bool> down)
+        {
+            var mirror = MatchMirror(window);
+            if (mirror != null) return ScrcpyScreenShortcut.Matches(mirror.Modifiers, down);
+            lock (_syncRoot)
+            {
+                foreach (var pair in _processes)
+                {
+                    IntPtr handle; int[] alternatives;
+                    if (!IsProcessRunning(pair.Value) || !_windowHandles.TryGetValue(pair.Key, out handle) || handle != window) continue;
+                    return ScrcpyScreenShortcut.Matches(_screenShortcutModifiers.TryGetValue(pair.Key, out alternatives) ?
+                        alternatives : ScrcpyScreenShortcut.Parse(null), down);
+                }
+            }
+            return false;
+        }
         internal Func<bool> CanTurnPhoneScreenOff { get; set; }
+        internal PhoneDisplayPolicyService PhoneDisplayPolicy { get; set; }
+        internal IList<PhoneDisplaySession> GetPhoneDisplaySessions()
+        {
+            var sessions = new List<PhoneDisplaySession>();
+            lock (_syncRoot)
+            {
+                foreach (var pair in _processes)
+                {
+                    string serial; int fps; bool hidden;
+                    if (!_windowHandles.ContainsKey(pair.Key) || _stoppingSlots.Contains(pair.Key) ||
+                        !IsProcessRunning(pair.Value) || !_targetSerials.TryGetValue(pair.Key, out serial)) continue;
+                    _runningMaxFps.TryGetValue(pair.Key, out fps);
+                    _screenOffRequests.TryGetValue(pair.Key, out hidden);
+                    sessions.Add(new PhoneDisplaySession { Key = "single:" + pair.Key + ":" + pair.Value.Id,
+                        Serial = serial, HighRefresh = FrameRateRules.RequiresScreenOn(fps), HideRequested = hidden });
+                }
+            }
+            return sessions;
+        }
         public bool RequiresPhoneScreenOn
         {
             get
@@ -260,6 +328,118 @@ namespace DexManager.Services
             }
         }
 
+        // The phone viewer shares input/capture routing, never virtual-display ownership.
+        private sealed class MirrorTarget
+        {
+            internal Process Viewer;
+            internal int Pid;
+            internal IntPtr Handle;
+            internal string Serial;
+            internal string Transfer;
+            internal int[] Modifiers;
+        }
+        private volatile MirrorTarget _mirror;
+
+        internal static string MirrorExtraArguments(string additional)
+        {
+            ScrcpyService.ValidateAdditionalArguments(additional, false);
+            var result = new StringBuilder();
+            var tokens = Regex.Matches(additional ?? "", @"(?:[^\s""]|""[^""]*"")+");
+            for (var i = 0; i < tokens.Count; ++i)
+            {
+                var arg = tokens[i].Value.Trim('"');
+                var key = arg.Split('=')[0];
+                if (key == "--start-app" || key == "--window-title")
+                {
+                    if (key == arg) ++i;
+                    continue;
+                }
+                if (key == "--no-vd-system-decorations" || key == "--no-vd-destroy-content") continue;
+                result.Append(' ').Append(tokens[i].Value);
+            }
+            return result.ToString();
+        }
+
+        internal Process StartMirrorViewer(ProcessStartInfo start, string serial, string additional)
+        {
+            var target = _fileTransferCoordinator.GetScrcpyPushTarget();
+            var modifiers = ScrcpyScreenShortcut.Parse(additional);
+            start.Arguments += MirrorExtraArguments(additional);
+            if (WindowPositions != null)
+                foreach (var arg in WindowPositions.BuildArguments(serial, 4, additional)) start.Arguments += " " + arg;
+            start.Arguments += " --push-target " + Quote(target);
+            var transfer = _fileTransferCoordinator.BeginSession(serial, "Mirror", target);
+            Process process = null;
+            try
+            {
+                _fileTransferCoordinator.ConfigureScrcpyProcess(start, transfer);
+                lock (_processStartSync)
+                {
+                    if (Volatile.Read(ref _shutdownRequested) != 0 || _adbService.IsProcessShutdownRequested)
+                        throw new OperationCanceledException();
+                    process = Process.Start(start);
+                }
+                _fileTransferCoordinator.BindProcess(transfer, process.Id);
+                _mirror = new MirrorTarget { Viewer = process, Serial = serial, Transfer = transfer,
+                    Pid = process.Id, Modifiers = modifiers };
+                return process;
+            }
+            catch
+            {
+                if (process != null)
+                {
+                    try { if (!process.HasExited) process.Kill(); } catch (InvalidOperationException) { }
+                    process.Dispose();
+                }
+                _fileTransferCoordinator.EndSession(transfer);
+                throw;
+            }
+        }
+
+        internal void ObserveMirror(Process viewer)
+        {
+            var current = _mirror;
+            if (current == null || current.Viewer != viewer || viewer.HasExited) return;
+            viewer.Refresh();
+            var hwnd = viewer.MainWindowHandle;
+            uint pid;
+            if (hwnd == IntPtr.Zero || NativeMethods.GetWindowThreadProcessId(hwnd, out pid) == 0 || pid != current.Pid) return;
+            if (current.Handle != hwnd)
+            {
+                current.Handle = hwnd;
+                _fileTransferCoordinator.BindWindow(current.Transfer, hwnd);
+                if (WindowPositions != null) WindowPositions.Track(viewer, hwnd, current.Serial, 4);
+            }
+            else if (WindowPositions != null) WindowPositions.Observe(viewer);
+        }
+
+        internal void DetachMirror(Process viewer)
+        {
+            var current = _mirror;
+            if (current == null || current.Viewer != viewer) return;
+            _mirror = null;
+            if (PhoneDisplayPolicy != null) PhoneDisplayPolicy.SetMirrorHide(false);
+            _fileTransferCoordinator.EndSession(current.Transfer);
+            if (WindowPositions != null) WindowPositions.Save(viewer);
+        }
+
+        private MirrorTarget MatchMirror(IntPtr hwnd)
+        {
+            var current = _mirror;
+            uint pid;
+            return current != null && hwnd != IntPtr.Zero && hwnd == current.Handle &&
+                NativeMethods.GetWindowThreadProcessId(hwnd, out pid) != 0 && pid == current.Pid ? current : null;
+        }
+
+        internal IntPtr MirrorHandle
+        {
+            get
+            {
+                var current = _mirror;
+                return current != null && MatchMirror(current.Handle) == current ? current.Handle : IntPtr.Zero;
+            }
+        }
+
         public IList<IntPtr> GetWindowHandles()
         {
             var handles = new List<IntPtr>();
@@ -270,6 +450,8 @@ namespace DexManager.Services
                     if (handle != IntPtr.Zero) handles.Add(handle);
                 }
             }
+            var mirror = MirrorHandle;
+            if (mirror != IntPtr.Zero) handles.Add(mirror);
             return handles;
         }
 
@@ -285,6 +467,7 @@ namespace DexManager.Services
 
         public bool TryGetCachedDisplayForWindow(IntPtr window, out int displayId)
         {
+            if (MatchMirror(window) != null) { displayId = 0; return true; }
             lock (_syncRoot)
             {
                 displayId = 0;
@@ -304,6 +487,8 @@ namespace DexManager.Services
             out string serial,
             out int displayId)
         {
+            var mirror = MatchMirror(windowHandle);
+            if (mirror != null) { serial = mirror.Serial; displayId = 0; return true; }
             serial = null;
             displayId = 0;
             if (windowHandle == IntPtr.Zero) return false;
@@ -345,6 +530,8 @@ namespace DexManager.Services
             IntPtr windowHandle,
             out string serial)
         {
+            var mirror = MatchMirror(windowHandle);
+            if (mirror != null) { serial = mirror.Serial; return true; }
             serial = null;
             if (windowHandle == IntPtr.Zero) return false;
             lock (_syncRoot)
@@ -373,6 +560,8 @@ namespace DexManager.Services
             out string serial,
             out int processId)
         {
+            var mirror = MatchMirror(windowHandle);
+            if (mirror != null) { serial = mirror.Serial; processId = mirror.Pid; return true; }
             serial = string.Empty;
             processId = 0;
             if (windowHandle == IntPtr.Zero) return false;
@@ -443,6 +632,7 @@ namespace DexManager.Services
                 }
 
                 CleanupStaleSlot(slot);
+                if (PhoneDisplayPolicy != null) PhoneDisplayPolicy.PrepareForStart(settings.MaxFps);
                 Process process = null;
                 string transferSessionId = null;
                 try
@@ -459,16 +649,15 @@ namespace DexManager.Services
                             return;
                         }
 
-                        var serial = requestedSerial;
-                        if (string.IsNullOrWhiteSpace(serial) ||
-                            !_adbService.IsAuthorizedDeviceConnected(serial))
-                        {
-                            throw new InvalidOperationException(
-                                LocalizationService.Get(
-                                    "Error.Dex.NoAuthorizedDevice"));
-                        }
-                        var pushTarget = _fileTransferCoordinator
-                            .PrepareScrcpyPushTarget(serial);
+                    }
+                    var serial = requestedSerial;
+                    if (string.IsNullOrWhiteSpace(serial) || !_adbService.IsAuthorizedDeviceConnected(serial))
+                        throw new InvalidOperationException(LocalizationService.Get("Error.Dex.NoAuthorizedDevice"));
+                    if (PhoneDisplayPolicy != null)
+                        PhoneDisplayPolicy.ConfirmSingleRefresh(settings.MaxFps, () => Volatile.Read(ref _shutdownRequested) != 0);
+                    var pushTarget = _fileTransferCoordinator.PrepareScrcpyPushTarget(serial);
+                    lock (_syncRoot)
+                    {
                         var arguments = BuildArguments(
                             slot,
                             settings,
@@ -490,8 +679,11 @@ namespace DexManager.Services
                         process.ErrorDataReceived +=
                             Process_ErrorDataReceived;
                         _processes[slot] = process;
+                        _startedPackages[slot] = settings.StartAppPackage.Trim().TrimStart('+');
                         _stayAwakeRequests[slot] = settings.StayAwake;
-                        _screenOffRequests[slot] = settings.TurnScreenOff && !FrameRateRules.RequiresScreenOn(settings.MaxFps);
+                        _screenOffRequests[slot] = settings.TurnScreenOff && FrameRateRules.AllowsScreenOffOption(settings.MaxFps,
+                            PhoneDisplayPolicy != null && PhoneDisplayPolicy.ShouldUseCurtain(settings.MaxFps));
+                        _screenShortcutModifiers[slot] = ScrcpyScreenShortcut.Parse(settings.AdditionalArguments);
                         _targetSerials[slot] = serial;
                         _displayIds.Remove(slot);
                         _windowHandles.Remove(slot);
@@ -529,9 +721,16 @@ namespace DexManager.Services
                 }
                 catch
                 {
-                    if (process != null) AbortStart(process, slot);
-                    else _fileTransferCoordinator.EndSession(
-                        transferSessionId);
+                    if (process != null)
+                    {
+                        try { AbortStart(process, slot); }
+                        finally { RaiseRunningChanged(); }
+                    }
+                    else
+                    {
+                        _fileTransferCoordinator.EndSession(transferSessionId);
+                        RaiseRunningChanged();
+                    }
                     throw;
                 }
             });
@@ -559,10 +758,15 @@ namespace DexManager.Services
 
         public void Stop(int slot)
         {
+            StopOwned(slot, null);
+        }
+
+        private void StopOwned(int slot, Process expected)
+        {
             var stopped = false;
             _launchCoordinator.RunExclusive(delegate
             {
-                stopped = StopSlotCore(slot);
+                stopped = StopSlotCore(slot, expected);
             });
 
             if (stopped) RaiseRunningChanged();
@@ -627,13 +831,14 @@ namespace DexManager.Services
             StopAll();
         }
 
-        private bool StopSlotCore(int slot)
+        private bool StopSlotCore(int slot, Process expected = null)
         {
             Process process;
             string serial;
             lock (_syncRoot)
             {
                 if (!_processes.TryGetValue(slot, out process) ||
+                    (expected != null && !ReferenceEquals(process, expected)) ||
                     _stoppingSlots.Contains(slot))
                 {
                     return false;
@@ -752,6 +957,8 @@ namespace DexManager.Services
             }
             arguments.Add("--push-target");
             arguments.Add(Quote(pushTarget));
+            if (WindowPositions != null)
+                arguments.AddRange(WindowPositions.BuildArguments(serial, slot, settings.AdditionalArguments));
             if (!string.IsNullOrWhiteSpace(settings.AdditionalArguments))
                 arguments.Add(settings.AdditionalArguments.Trim());
 
@@ -815,6 +1022,7 @@ namespace DexManager.Services
 
             if (ownedProcess)
             {
+                if (WindowPositions != null) WindowPositions.Save(process);
                 if (!string.IsNullOrWhiteSpace(serial))
                     _runtimeSessions.ClearSingleWindow(serial, slot);
                 _fileTransferCoordinator.EndSession(transferSessionId);
@@ -934,6 +1142,7 @@ namespace DexManager.Services
 
         private void EnsureProcessStopped(Process process)
         {
+            if (WindowPositions != null) WindowPositions.Save(process);
             if (!IsProcessRunning(process)) return;
             var closeRequested = process.CloseMainWindow();
             if (closeRequested &&
@@ -994,6 +1203,7 @@ namespace DexManager.Services
                 if (handle != IntPtr.Zero)
                 {
                     string transferSessionId = null;
+                    string serial = null;
                     lock (_syncRoot)
                     {
                         Process current;
@@ -1002,6 +1212,7 @@ namespace DexManager.Services
                             !_stoppingSlots.Contains(slot))
                         {
                             _windowHandles[slot] = handle;
+                            _targetSerials.TryGetValue(slot, out serial);
                             _fileTransferSessionIds.TryGetValue(
                                 slot,
                                 out transferSessionId);
@@ -1014,6 +1225,7 @@ namespace DexManager.Services
                         "Log.SingleWindow.WindowReady",
                         slot,
                         process.Id));
+                    if (WindowPositions != null) WindowPositions.Track(process, handle, serial, slot);
                     QueueWindowMonitor(process, slot, handle);
                     return;
                 }
@@ -1201,31 +1413,31 @@ namespace DexManager.Services
                 var missingChecks = 0;
                 while (true)
                 {
+                    bool owned;
                     lock (_syncRoot)
                     {
                         Process current;
                         IntPtr currentHandle;
-                        if (!_processes.TryGetValue(slot, out current) ||
-                            !ReferenceEquals(current, process) ||
-                            _stoppingSlots.Contains(slot) ||
-                            !_windowHandles.TryGetValue(
-                                slot,
-                                out currentHandle) ||
-                            currentHandle != handle)
-                        {
-                            return;
-                        }
+                        owned = _processes.TryGetValue(slot, out current) &&
+                            ReferenceEquals(current, process) && !_stoppingSlots.Contains(slot) &&
+                            _windowHandles.TryGetValue(slot, out currentHandle) && currentHandle == handle;
+                    }
+                    if (!owned)
+                    {
+                        if (WindowPositions != null) WindowPositions.Save(process);
+                        return;
                     }
 
                     if (NativeMethods.IsWindow(handle))
                     {
+                        if (WindowPositions != null) WindowPositions.Observe(process);
                         missingChecks = 0;
                     }
                     else if (++missingChecks >= 2)
                     {
                         try
                         {
-                            Stop(slot);
+                            StopOwned(slot, process);
                         }
                         catch (Exception ex)
                         {

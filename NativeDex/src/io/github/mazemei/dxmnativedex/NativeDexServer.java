@@ -29,10 +29,12 @@ public final class NativeDexServer {
     private static NativeRetentionState lifetime;
     private static NativePolicyNotifier policyNotifier;
     private static NativeBluetoothPreserver bluetoothStartup;
+    private static NativeRefreshRate refreshRate;
     private static long now() { return System.nanoTime() / 1000000L; }
     private static void emit(String kind, String data) {
         System.out.println("DXND1|" + token + "|" + kind + "|" + data); System.out.flush();
     }
+    private static void refreshDiagnostic(String message){if(control!=null)control.diagnostic(message);else Ln.i(message);}
     public static void main(String[] args) {
         int code = 0;
         RandomAccessFile lockFile = null; FileLock lock = null;
@@ -57,7 +59,7 @@ public final class NativeDexServer {
                 }
                 return;
             }
-            if (!"serve".equals(args[0]) || (args.length != 10&&args.length != 11&&args.length != 12)) throw new IllegalArgumentException("Invalid native daemon mode.");
+            if (!"serve".equals(args[0]) || args.length<10 || args.length>13) throw new IllegalArgumentException("Invalid native daemon mode.");
             // A new session and redirected stdio prevent ADB disconnection from owning this process lifetime.
             Os.setsid(); serve = true;
             int width = Integer.parseInt(args[2]), height = Integer.parseInt(args[3]), dpi = Integer.parseInt(args[4]);
@@ -70,8 +72,10 @@ public final class NativeDexServer {
             boolean retainedPolicy=args[9].equals("1")&&args[6].equals("companion");
             if(args.length>=11&&!args[10].equals("0")&&!args[10].equals("1"))throw new IllegalArgumentException("Invalid startup Bluetooth option.");
             boolean keepBluetooth=args.length>=11&&args[10].equals("1");
-            boolean initialMetrics=args.length==12&&args[11].equals("1");
-            if(args.length==12&&(!args[11].equals("1")&&!args[11].equals("0")))throw new IllegalArgumentException("Invalid initial metrics flag.");
+            boolean initialMetrics=args.length>=12&&args[11].equals("1");
+            if(args.length>=12&&(!args[11].equals("1")&&!args[11].equals("0")))throw new IllegalArgumentException("Invalid initial metrics flag.");
+            boolean prepareBrowser=args.length==13&&args[12].equals("1");
+            if(args.length==13&&!prepareBrowser&&!args[12].equals("0"))throw new IllegalArgumentException("Invalid startup browser flag.");
             if(initialMetrics&&!NativeInitialMode.supported(width,height))throw new IllegalArgumentException("Unvalidated initial native resolution.");
             if (width < 320 || height < 320 || width > 8192 || height > 8192 || dpi < 48 || dpi > 960)
                 throw new IllegalArgumentException("Unsupported display metrics.");
@@ -92,10 +96,12 @@ public final class NativeDexServer {
             record.setProperty("retained.policy",Boolean.toString(retainedPolicy));
             record.setProperty("pid",Integer.toString(android.os.Process.myPid())); record.setProperty("phase","starting");
             NativePowerRecovery.configure(record,args[6].equals("companion"),args[7].equals("1"),powerOriginal);
+            try{refreshRate=NativeRefreshPlatform.create(token,NativeDexServer::refreshDiagnostic);refreshRate.captureStartup(record);}catch(Exception unsupported){Ln.i("RefreshRate unavailable "+unsupported.getClass().getSimpleName());}
             NativeRecovery.save(record); ownRecord = true;
             control = new NativeControlServer(token,lifetime,(companion,restore,original) -> NativeRecovery.configurePower(token,companion,restore,original),NativePowerRecovery.usesCompanion(record),
                 enabled->NativeRecovery.configureFeature(token,enabled),NativeAudioRouter.samsung(()->ready&&watch!=null&&watch.isDisplayPresent()&&activator!=null&&activator.isRunning()),
-                NativeBrowserCleanup.samsung(()->!cleaned.get()&&ready&&watch!=null&&watch.isDisplayPresent()&&activator!=null&&activator.isRunning()));
+                NativeBrowserCleanup.samsung(()->!cleaned.get()&&ready&&watch!=null&&watch.isDisplayPresent()&&activator!=null&&activator.isRunning()),
+                high->{if(refreshRate==null)return high?"UNSUPPORTED":"OFF";return refreshRate.configure(high);});
             policyNotifier=new NativePolicyNotifier(NativeDexServer::notifyPolicy);
             bluetoothStartup=new NativeBluetoothPreserver(NativeAudioRouter.samsungBluetooth(),
                 ()->!cleaned.get()&&lifetime.reason()==null&&watch!=null&&watch.isDisplayPresent()&&activator!=null&&activator.isRunning(),control::diagnostic);
@@ -116,6 +122,15 @@ public final class NativeDexServer {
             displayThread = new HandlerThread("DXM-Native-Display"); displayThread.start();
             watch = new DisplayWatch(NativeIdentity.name(token)); watch.startListening(new Handler(displayThread.getLooper()));
             bluetoothStartup.capture(keepBluetooth);
+            // Only the new owner reaches activation. Reattaching to a retained screen bypasses this step.
+            if(prepareBrowser) {
+                try {
+                    String result=NativeBrowserCleanup.samsung(()->ownRecord&&!cleaned.get()&&lifetime.reason()==null).stop();
+                    control.diagnostic("BrowserStartup result="+result);
+                } catch(Exception error) {
+                    control.diagnostic("BrowserStartup failed "+error.getClass().getSimpleName());
+                }
+            }
             if (!activator.activate()) throw new IllegalStateException("Samsung native DeX activation did not complete.");
             int displayId=-1;
             for(int i=0;i<15&&lifetime.reason()==null&&displayId<=0;i++)displayId=watch.waitForDisplay(1);
@@ -123,12 +138,13 @@ public final class NativeDexServer {
             // Correct startup audio as soon as ownership is known, before wm setup or PC READY.
             bluetoothStartup.ready(now());
             NativeMetricsVerifier.Metrics verified=initialMetrics?NativeMetrics.verifyInitial(record,watch,width,height,dpi,()->lifetime.reason()!=null,control::diagnostic):NativeMetrics.apply(record,watch,width,height,dpi,()->lifetime.reason()!=null,control::diagnostic);
+            if(refreshRate!=null)refreshRate.captureNative(record);
             record.setProperty("phase","active"); NativeRecovery.save(record);
             ready=true;
             control.ready(displayId+"|"+verified.width+"|"+verified.height+"|"+verified.dpi+"|"+android.os.Process.myPid()+"|"+guard.pid);
             NativeSessionFallback fallback = new NativeSessionFallback(lifetime,
                 NativeAudioRouter.samsung(()->ready&&!cleaned.get()&&watch!=null&&watch.isDisplayPresent()&&activator!=null&&activator.isRunning()),
-                NativeRecovery::setManagedStayAwake,control::diagnostic,
+                enabled->NativeRecovery.setManagedStayAwake(token,enabled),control::diagnostic,
                 ()->ready&&!cleaned.get()&&watch!=null&&watch.isDisplayPresent()&&activator!=null&&activator.isRunning(),
                 ()->{try{notifyPolicy(lifetime.snapshot());}catch(Exception error){control.diagnostic("Native fallback delegate refresh deferred");}});
             long lastCheck = 0;int lastReportedDpi=verified.dpi;
@@ -136,6 +152,9 @@ public final class NativeDexServer {
                 bluetoothStartup.tick(now());
                 policyNotifier.publish(lifetime.snapshot());
                 fallback.tick();
+                lifetime.releaseDisconnected(()->{
+                    if(refreshRate!=null)refreshDiagnostic("Disconnected: release 120 Hz override: "+refreshRate.configure(false));
+                });
                 if (now()-lastCheck >= 1000) {
                     if (!watch.isDisplayPresent()) break;
                     control.ready(displayId+"|"+watch.getWidth()+"|"+watch.getHeight()+"|"+watch.getDpi()+"|"+android.os.Process.myPid()+"|"+guard.pid);
@@ -161,10 +180,10 @@ public final class NativeDexServer {
     }
     private static File bootFile(String id) { return new File("/data/local/tmp/dxm-github-detached-"+NativeIdentity.validate(id)); }
     private static void launch(String[] args) throws Exception {
-        if (args.length != 10&&args.length != 11&&args.length != 12) throw new IllegalArgumentException("Invalid native launch.");
+        if (args.length<10||args.length>13) throw new IllegalArgumentException("Invalid native launch.");
         String jar=System.getenv("CLASSPATH");
         if (jar==null || !jar.matches("/data/local/tmp/dxm-github-native-[0-9a-f]{16}\\.jar")) throw new IllegalStateException("Unexpected classpath.");
-        ProcessBuilder builder = new ProcessBuilder("/system/bin/app_process","/",NativeDexServer.class.getName(),"serve",token,args[2],args[3],args[4],args[5],args[6],args[7],args[8],args[9],args.length>=11?args[10]:"0",args.length==12?args[11]:"0");
+        ProcessBuilder builder = new ProcessBuilder("/system/bin/app_process","/",NativeDexServer.class.getName(),"serve",token,args[2],args[3],args[4],args[5],args[6],args[7],args[8],args[9],args.length>=11?args[10]:"0",args.length>=12?args[11]:"0",args.length==13?args[12]:"0");
         builder.environment().put("CLASSPATH",jar);
         builder.redirectInput(new File("/dev/null")); builder.redirectErrorStream(true);
         builder.redirectOutput(new File("/data/local/tmp/dxm-github-native-dex.log"));
@@ -178,7 +197,7 @@ public final class NativeDexServer {
     private static void cleanup() {
         if (!cleaned.compareAndSet(false,true)) return;
         if(bluetoothStartup!=null)bluetoothStartup.close();
-        if(lifetime!=null)lifetime.stop("Native owner ending");
+        if(lifetime!=null){lifetime.stop("Native owner ending");lifetime.awaitRefreshIdle();}
         if(policyNotifier!=null)policyNotifier.close();
         boolean clean=!ownRecord;
         boolean notify=false;
@@ -187,6 +206,7 @@ public final class NativeDexServer {
                 notify=NativeRecovery.usesCompanion(token);
                 // This owned display is being destroyed. Keep its final metrics until removal,
                 // so Android apps cannot save bounds from a transient default configuration.
+                try{NativeRefreshPlatform.recover(token);}catch(Exception error){Ln.w("Refresh recovery will be retried by cleanup: "+error);}
                 if (activator != null) activator.stop();
                 boolean offline=lifetime!=null&&!lifetime.connected()&&!"Explicit stop".equals(lifetime.reason());
                 clean=NativeRecovery.cleanup(manager,token,6000,offline);
@@ -202,7 +222,7 @@ public final class NativeDexServer {
             if (control!=null) { control.stopped(clean); control.finishReplies(); control.close(); }
         }
     }
-    private static void notifyCompanion() { notifyCompanion(token,lifetime!=null&&"Companion cleanup timeout".equals(lifetime.reason())); }
+    private static void notifyCompanion() { notifyCompanion(token,lifetime!=null&&lifetime.expired()); }
     private static void notifyPolicy(NativeRetentionState.Snapshot snapshot) throws Exception {
         if(snapshot.revision!=lifetime.snapshot().revision||!snapshot.enabled)return;
         String pkg="io.github.mazemei.dxdisplaycleanup";

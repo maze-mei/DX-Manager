@@ -1,5 +1,7 @@
 ﻿using System;
 using System.IO;
+using System.Reflection;
+using System.Xml;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 
@@ -8,8 +10,27 @@ namespace DexManager.Services
     public sealed class PortableOnboardingService
     {
         public const int CurrentNoticeVersion = 2;
-        // Final release: respect the saved acknowledgement across launches.
-        public const bool RepeatNoticeForUiReview = false;
+        // The pre-release packager sets these switches independently of the user's settings.
+        public static bool RepeatNoticeForUiReview { get { return PreviewFlag("PreviewFirstRunNotice"); } }
+        public static readonly bool PreviewAutomaticLogs = PreviewFlag("PreviewAutomaticLogs");
+        private static bool PreviewFlag(string key)
+        {
+                try
+                {
+                    var entry = Assembly.GetEntryAssembly();
+                    if (entry == null || string.IsNullOrEmpty(entry.Location)) return false;
+                    var path = entry.Location + ".config";
+                    if (!File.Exists(path)) return false;
+                    var configuration = new XmlDocument { XmlResolver = null };
+                    configuration.Load(path);
+                    var replay = configuration.SelectSingleNode("/configuration/appSettings/add[@key='" + key + "']/@value");
+                    bool enabled;
+                    return replay != null && bool.TryParse(replay.Value, out enabled) && enabled;
+                }
+                catch (XmlException) { return false; }
+                catch (IOException) { return false; }
+                catch (UnauthorizedAccessException) { return false; }
+        }
         private readonly string _path;
         [DataContract] private sealed class State
         {
@@ -34,17 +55,7 @@ namespace DexManager.Services
             }
         }
         public bool ShouldShowNoticeForLaunch() { return RepeatNoticeForUiReview || RequiresNotice(); }
-        public bool RequiresNotice()
-        {
-            try
-            {
-                using (var stream = File.OpenRead(_path))
-                    return ((State)new DataContractJsonSerializer(typeof(State)).ReadObject(stream)).FirstRunNoticeVersion < CurrentNoticeVersion;
-            }
-            catch (IOException) { return true; }
-            catch (SerializationException) { return true; }
-            catch (UnauthorizedAccessException) { return true; }
-        }
+        public bool RequiresNotice() { return !HasAcceptedAnyFirstRunNotice; }
         public bool TryAccept(out string error)
         {
             error = null;

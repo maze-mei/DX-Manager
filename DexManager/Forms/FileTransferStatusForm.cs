@@ -108,6 +108,8 @@ namespace DexManager.Forms
                 var label = new UiLabel
                 {
                     AutoEllipsis = true,
+                    SingleLinePath = true, UseMnemonic = false,
+                    TextAlign = ContentAlignment.MiddleLeft,
                     BackColor = Color.Transparent,
                     ForeColor = index == 0
                         ? palette.TextPrimary
@@ -293,7 +295,7 @@ namespace DexManager.Forms
                 {
                     marker = "!  ";
                 }
-                label.Text = marker + entry.DisplayName;
+                label.Text = marker + (entry.DisplayName ?? "").Replace('\r',' ').Replace('\n',' ');
                 label.Font = UiFonts.Pixels(entry.Active ? 15 : 14, entry.Active);
                 label.Visible = true;
                 _toolTip.SetToolTip(label, entry.DisplayName);

@@ -470,9 +470,9 @@ namespace DexManager.Forms
                 };
                 runSettings = PrepareNative120Start(runSettings);
                 if(runSettings==null)return;
-                if (!await ConfirmExperimentalFrameRateAsync(runSettings.Scrcpy.MaxFps) ||
+                if (!await ConfirmDexFrameRateForDeviceAsync(runSettings.Scrcpy.MaxFps, runSettings.VirtualDisplay.ActivationMode, context.Identity) ||
                     !IsContextLaunchCurrent(context, serial, generation) || context.Runtime.Dex.IsShutdownRequested) return;
-                if (runSettings.Scrcpy.TurnScreenOff)
+                if (runSettings.Scrcpy.TurnScreenOff && CanRequestRawScreenOff(context, runSettings.Scrcpy.MaxFps))
                     RememberManagedSerial(serial);
 
                 if (ReferenceEquals(context, _selectedDeviceContext))

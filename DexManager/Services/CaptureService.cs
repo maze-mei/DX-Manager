@@ -48,6 +48,18 @@ namespace DexManager.Services
                         "Error.Capture.WindowAreaUnavailable"));
             }
 
+            // A minimize/restore transition can briefly publish an empty client area.
+            for (int retry = 0; retry < 4 &&
+                (clientRect.Right <= clientRect.Left || clientRect.Bottom <= clientRect.Top); retry++)
+            {
+                if (NativeMethods.IsIconic(windowHandle) || !WindowBelongsToProcess(windowHandle, expectedProcessId))
+                    throw new InvalidOperationException(LocalizationService.Get("Error.Capture.WindowAreaUnavailable"));
+                System.Threading.Thread.Sleep(50);
+                clientOrigin = new NativePoint();
+                if (!NativeMethods.GetClientRect(windowHandle, out clientRect) ||
+                    !NativeMethods.ClientToScreen(windowHandle, ref clientOrigin))
+                    throw new InvalidOperationException(LocalizationService.Get("Error.Capture.WindowAreaUnavailable"));
+            }
             var rectangle = new Rectangle(
                 clientOrigin.X,
                 clientOrigin.Y,
@@ -117,7 +129,16 @@ namespace DexManager.Services
                     Point.Empty,
                     rectangle.Size,
                     CopyPixelOperation.SourceCopy);
-                bitmap.Save(localPath, ImageFormat.Png);
+                FileStream output;
+                try { output = new FileStream(localPath, FileMode.CreateNew, FileAccess.Write); }
+                catch (IOException)
+                {
+                    if (!File.Exists(localPath)) throw;
+                    fileName = Path.GetFileNameWithoutExtension(fileName) + "_" + Guid.NewGuid().ToString("N") + ".png";
+                    localPath = Path.Combine(folder, fileName);
+                    output = new FileStream(localPath, FileMode.CreateNew, FileAccess.Write);
+                }
+                using (output) bitmap.Save(output, ImageFormat.Png);
             }
 
             _logService.Info(LocalizationService.Format(

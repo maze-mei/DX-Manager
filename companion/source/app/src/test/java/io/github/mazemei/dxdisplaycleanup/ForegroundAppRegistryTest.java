@@ -22,6 +22,19 @@ public final class ForegroundAppRegistryTest {
     private static Map<Integer, String> apps(int display, String packageName) {
         Map<Integer, String> apps = new LinkedHashMap<>(); apps.put(display, packageName); return apps;
     }
+    @Test public void staleFrameCanRequestFreshFocusOnlyOnCurrentConnection() {
+        ForegroundAppRegistry registry = new ForegroundAppRegistry();
+        Recorder first = new Recorder(), current = new Recorder();
+        registry.setAvailable(true); registry.attach(first);
+        registry.update(apps(2, "com.openai.chatgpt"), 1);
+        registry.attach(current); current.events.clear();
+        assertFalse(registry.invalidateStaleSnapshot(first));
+        assertTrue(current.events.isEmpty());
+        assertTrue(registry.invalidateStaleSnapshot(current));
+        registry.update(apps(2, "com.openai.chatgpt"), 0);
+        assertEquals("available=true", current.events.get(0));
+        assertEquals("2=com.openai.chatgpt", current.events.get(1));
+    }
     @Test public void publishesOnlyPackageChanges() {
         ForegroundAppRegistry registry = new ForegroundAppRegistry(); Recorder recorder = new Recorder();
         registry.setAvailable(true); registry.attach(recorder); recorder.events.clear();

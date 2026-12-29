@@ -67,9 +67,12 @@ public final class PhoneTransferService extends Service {
     }
 
     private static boolean enqueue(Context context, ArrayList<Uri> uris) {
+        TransferSessionStore.Session destination = TransferSessionStore.load(context);
         String historyId = TransferHistoryStore.queuePhoneToPc(context);
         Intent intent = new Intent(context, PhoneTransferService.class)
                 .setAction(ACTION_SEND)
+                .putExtra("targetToken", destination.token)
+                .putExtra("targetPort", destination.port)
                 .putParcelableArrayListExtra(EXTRA_URIS, uris)
                 .putExtra(EXTRA_HISTORY_ID, historyId)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -129,7 +132,9 @@ public final class PhoneTransferService extends Service {
             try {
                 startForeground(NOTIFICATION_ID, buildNotification(
                         getString(R.string.transfer_preparing), 0, 0, true, false));
-                executor.execute(() -> runTransfer(request));
+                TransferSessionStore.Session destination = new TransferSessionStore.Session(true,
+                        intent.getIntExtra("targetPort", 0), intent.getStringExtra("targetToken"));
+                executor.execute(() -> runTransfer(request, destination));
             } catch (RuntimeException exception) {
                 Log.e(TAG, "Could not start foreground transfer.", exception);
                 finishTransfer(request, TransferHistoryStore.STATUS_FAILED, null,
@@ -159,7 +164,7 @@ public final class PhoneTransferService extends Service {
         stopSelf();
     }
 
-    private void runTransfer(TransferRequestTracker.Request<Uri> request) {
+    private void runTransfer(TransferRequestTracker.Request<Uri> request, TransferSessionStore.Session session) {
         PowerManager.WakeLock wakeLock = null;
         PhoneTransferPlanner.Plan plan = null;
         String status = TransferHistoryStore.STATUS_FAILED;
@@ -177,13 +182,13 @@ public final class PhoneTransferService extends Service {
                     "DXCompanion:PhoneTransfer");
             wakeLock.acquire(60 * 60 * 1000L);
 
-            TransferSessionStore.Session session =
-                    TransferSessionStore.load(this);
-            if (!session.isReady()) {
+            if (!session.isReady() || !session.matches(TransferSessionStore.load(this))) {
                 throw new IOException(getString(
                         R.string.transfer_pc_not_ready));
             }
-            plan = PhoneTransferPlanner.create(this, new ArrayList<>(request.uris));
+            plan = PhoneTransferPlanner.create(this, new ArrayList<>(request.uris), this::throwIfCanceled);
+            if (!session.matches(TransferSessionStore.load(this)))
+                throw new IOException(getString(R.string.transfer_pc_not_ready));
             synchronized (requests) {
                 throwIfCanceled();
                 recordHistory(request.historyId, TransferHistoryStore.STATUS_TRANSFERRING, plan);

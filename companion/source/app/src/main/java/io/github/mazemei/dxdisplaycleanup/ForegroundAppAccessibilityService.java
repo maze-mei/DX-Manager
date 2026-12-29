@@ -31,11 +31,24 @@ public final class ForegroundAppAccessibilityService extends AccessibilityServic
     private boolean refreshQueued;
     private long pendingEventTime;
     private boolean active;
+    private static volatile java.lang.ref.WeakReference<ForegroundAppAccessibilityService> current =
+            new java.lang.ref.WeakReference<>(null);
+
+    static void retryStaleFocus(ForegroundAppRegistry.Listener sender) {
+        ForegroundAppAccessibilityService service = current.get();
+        if (service == null) return;
+        service.handler.post(() -> {
+            if (!service.active || service != current.get() || !REGISTRY.invalidateStaleSnapshot(sender)) return;
+            // Query current focus afresh. Never reuse a delayed event as a new app selection.
+            service.refreshFocusedApps(0, ForegroundWindowDetails.EventSource.empty(), java.util.Collections.emptySet());
+        });
+    }
 
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
         active = true;
+        current = new java.lang.ref.WeakReference<>(this);
         REGISTRY.setAvailable(true);
         Log.i(TAG, "Foreground app accessibility service connected.");
         scheduleRefresh(SystemClock.uptimeMillis());
@@ -138,6 +151,7 @@ public final class ForegroundAppAccessibilityService extends AccessibilityServic
 
     private void disconnectTracker() {
         active = false;
+        if (current.get() == this) current.clear();
         handler.removeCallbacksAndMessages(null);
         refreshQueued = false;
         windowPackages.clear();

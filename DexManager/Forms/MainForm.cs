@@ -204,6 +204,7 @@ namespace DexManager.Forms
             _settingsService = settingsService;
             _settings = settings;
             _lastAutoStartEnabled = settings.Features.AutoStartDexOnDeviceConnected;
+            _lastReceiverEnabled = settings.Features.PhoneToPcTransferEnabled;
             _logService = logService;
             _adbService = adbService;
             _wirelessAdbService = wirelessAdbService;
@@ -241,7 +242,8 @@ namespace DexManager.Forms
                 _captureCoordinator,
                 ShowMainWindow,
                 _logService,
-                adbService);
+                adbService,
+                SetMiniBarAutoHide);
             _isAutoRun = isAutoRun;
             _lastDeviceState = DeviceState.Disconnected();
             _selectedMode = 0;
@@ -545,14 +547,16 @@ namespace DexManager.Forms
         {
             var onboarding = new PortableOnboardingService(System.IO.Path.GetDirectoryName(_settingsService.SettingsFilePath));
             var existingInstallation = onboarding.HasAcceptedAnyFirstRunNotice;
+            var acknowledgementRequired = onboarding.RequiresNotice();
             if (onboarding.ShouldShowNoticeForLaunch())
             {
                 if (!DesktopDialogs.ConfirmFirstRun(this)) { _allowExit = true; Close(); return; }
                 string error;
-                if (!onboarding.TryAccept(out error)) ShowDesktopNotice(StoreUiText.Get("FirstRunDialogSaveFailed", "The acknowledgement could not be saved; this notice may appear again.") + " " + error, DesktopNoticeKind.Warning);
+                if (acknowledgementRequired && !onboarding.TryAccept(out error)) ShowDesktopNotice(StoreUiText.Get("FirstRunDialogSaveFailed", "The acknowledgement could not be saved; this notice may appear again.") + " " + error, DesktopNoticeKind.Warning);
             }
             if (_exitInProgress || IsDisposed) return;
-            ShowLocalUpdateNotice(existingInstallation, System.IO.Path.GetDirectoryName(_settingsService.SettingsFilePath));
+            ShowLocalUpdateNotice(existingInstallation, System.IO.Path.GetDirectoryName(_settingsService.SettingsFilePath),
+                _isAutoRun && _settings.Features.StartMinimizedToTray && !_explicitShowRequested);
             if (_exitInProgress || IsDisposed) return;
             _logService.Progress(
                 LocalizationService.Get("Log.Main.Shown"));
@@ -588,7 +592,16 @@ namespace DexManager.Forms
             await InitializeAdbAndMonitorAsync();
             if (_exitInProgress || IsDisposed) return;
             if (_isAutoRun && _settings.Features.StartMinimizedToTray)
-                BeginInvoke((Action)delegate { if (!_explicitShowRequested) HideToTray(); });
+                BeginInvoke((Action)delegate
+                {
+                    if (_explicitShowRequested || _exitInProgress || IsDisposed) return;
+                    HideToTray(_pendingUpdateDirectory == null);
+                    if (_pendingUpdateDirectory != null)
+                        _trayService.ShowBalloon(
+                            string.Format(StoreUiText.Get("UpdateNoticeTitle"), typeof(MainForm).Assembly.GetName().Version.ToString(3)),
+                            StoreUiText.Get("UpdateNoticeTray"));
+                });
+            else ShowPendingUpdateNotice();
         }
     }
 }

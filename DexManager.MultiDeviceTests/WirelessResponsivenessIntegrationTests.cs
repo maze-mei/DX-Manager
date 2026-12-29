@@ -45,7 +45,22 @@ internal static class WirelessResponsivenessIntegrationTests
                 // Every subprocess is this fixture; it cannot reach a phone or an ADB server.
                 var adb = new AdbService(Assembly.GetExecutingAssembly().Location, 15000, runner, log);
                 var wifi = new WirelessAdbService(adb, store, settings, log);
+                // Keep the TCP preflight local too. Exercise both probe outcomes.
+                var probe = typeof(WirelessAdbService).GetProperty("ReconnectProbe", Hidden);
+                probe.SetValue(wifi, new Func<string, bool>(endpoint => false), null);
                 wifi.InitializeTarget();
+                Check(!wifi.TryReconnect(false) && !started.WaitOne(0), "unreachable endpoint skips adb connect");
+                typeof(WirelessAdbService).GetField("_nextReconnectAttemptUtc", Hidden).SetValue(wifi, DateTime.MinValue);
+                probe.SetValue(wifi, new Func<string, bool>(endpoint => endpoint == "192.0.2.45:37201"), null);
+                int probes = 0;
+                probe.SetValue(wifi, new Func<string,bool>(endpoint => { ++probes; return true; }), null);
+                var initial = settings.FindDeviceWirelessConnection("fixture-A");
+                initial.Mode = AdbConnectionMode.Usb;
+                Check(!wifi.TryReconnect(false) && probes == 0, "USB profile never probes a saved Wi-Fi address");
+                initial.Mode = AdbConnectionMode.Wireless;
+                initial.AutoReconnect = false;
+                Check(!wifi.TryReconnect(false) && probes == 0, "disabled auto reconnect skips TCP preflight");
+                initial.AutoReconnect = true;
                 var reconnect = Task.Run(() => wifi.TryReconnect(false));
                 Check(started.WaitOne(5000), "actual auto reconnect reaches the simulated slow ADB command");
                 var elapsed = Stopwatch.StartNew();
@@ -71,6 +86,26 @@ internal static class WirelessResponsivenessIntegrationTests
                 Check(reconnect.Wait(8000) && !reconnect.Result, "old connection attempt cannot restore the cleared target");
                 Check(wifi.SelectedSerial.Length == 0 && profile.Mode == AdbConnectionMode.Usb,
                     "failed background work preserves the changed USB policy");
+                var old = settings.GetOrCreateDeviceWirelessConnection("fixture-B",false);
+                old.Mode=AdbConnectionMode.Wireless;old.AutoReconnect=true;old.WirelessHost="192.0.2.80";old.WirelessPort=5555;
+                settings.GetOrCreateDeviceRunSettings("fixture-A").LastSuccess.SavedAtUtc="2026-12-13T03:18:08Z";
+                settings.GetOrCreateDeviceRunSettings("fixture-B").LastSuccess.SavedAtUtc="2026-10-16T10:48:31Z";
+                wifi.SynchronizeTargetWithSettings();
+                Check(!wifi.IsWirelessMode && !wifi.TryReconnect(true) && !started.WaitOne(0),
+                    "USB startup ignores an older phone's saved wireless endpoint");
+                var missing=typeof(WirelessAdbService).GetMethod("HasMissingReconnectTarget",Hidden);
+                var registry=new DeviceRegistrySnapshot();
+                Check(!(bool)missing.Invoke(wifi,new object[]{registry}) && !wifi.TryReconnect(false,registry) && !started.WaitOne(0),
+                    "USB loss/reboot cannot trigger the old profile from the monitor");
+                var accept=typeof(WirelessAdbService).GetMethod("AcceptWirelessTransport",Hidden);
+                Check(!(bool)accept.Invoke(wifi,new object[]{"fixture-A","adb-serial-pair._adb-tls-connect._tcp"}) &&
+                    !(bool)accept.Invoke(wifi,new object[]{"fixture-A","192.0.2.45:37201"}),"USB-only device rejects mDNS and TCP transports");
+                profile.Mode=AdbConnectionMode.Wireless;
+                var snapshots=(System.Collections.IList)typeof(WirelessAdbService).GetMethod("GetReconnectSnapshots",Hidden).Invoke(wifi,null);
+                Check(snapshots.Count==1 && snapshots[0].GetType().GetProperty("DeviceIdentity").GetValue(snapshots[0],null).ToString()=="fixture-A",
+                    "switching the current phone to Wi-Fi does not reactivate retired wireless profiles");
+                Check((bool)accept.Invoke(wifi,new object[]{"fixture-B","192.0.2.80:5555"}) &&
+                    (bool)missing.Invoke(wifi,new object[]{registry}),"an active second Wi-Fi phone remains eligible after disconnect");
             }
             Console.WriteLine("PASS wireless responsiveness integration: " + checks); return 0;
         }

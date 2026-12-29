@@ -61,6 +61,9 @@ public final class NativeRecovery {
         if(record==null||!token.equals(record.getProperty("token")))throw new IllegalStateException("Native policy ownership changed.");
         record.setProperty("retained.policy",Boolean.toString(enabled));save(record);
     }
+    public static synchronized void updateRefresh(String token,java.util.function.Consumer<Properties> mutation) throws Exception {
+        Properties record=read();if(record==null||!token.equals(record.getProperty("token")))throw new IllegalStateException("Native refresh ownership changed.");mutation.accept(record);save(record);
+    }
     public static boolean usesCompanion(String token) {
         try { Properties record=read(); return record!=null&&token.equals(record.getProperty("token"))&&NativePowerRecovery.usesCompanion(record); }
         catch(Exception e) { Ln.w("Native Companion ownership status: "+e); return false; }
@@ -79,8 +82,11 @@ public final class NativeRecovery {
         if (process.exitValue()!=0) throw new IllegalStateException("Power recovery command failed.");
         return output.toString(StandardCharsets.UTF_8.name()).trim();
     }
-    public static String setManagedStayAwake(boolean enabled) throws Exception {
-        String expected=enabled?"7":"0";
+    public static synchronized String setManagedStayAwake(String token,boolean enabled) throws Exception {
+        Properties record=read();
+        if(record==null||!token.equals(record.getProperty("token"))||NativePowerRecovery.usesCompanion(record))return "KEEP";
+        if(!enabled){restorePower(token);return "RELEASED";}
+        String expected="7";
         if(!expected.equals(settings("get","global","stay_on_while_plugged_in")))
             settings("put","global","stay_on_while_plugged_in",expected);
         return expected.equals(settings("get","global","stay_on_while_plugged_in"))?(enabled?"ON":"OFF"):"ERROR";
@@ -98,6 +104,8 @@ public final class NativeRecovery {
         });
     }
     public static boolean cleanup(DisplayManager manager, String token, int settleMs, boolean restoreOfflinePower) {
+        boolean refreshRecovered=false;
+        try{refreshRecovered=NativeRefreshPlatform.recover(token);}catch(Exception e){Ln.w("Native refresh recovery remains pending: "+e);}
         HandlerThread thread = new HandlerThread("DXM-Native-Recovery-Display");
         thread.start();
         DisplayWatch watch = new DisplayWatch(NativeIdentity.name(token));
@@ -113,6 +121,7 @@ public final class NativeRecovery {
                 if (!manager.disconnectOwned(NativeIdentity.address(token))) { quiet = 0; }
                 else if (!watch.isDisplayPresent()) {
                     if (++quiet >= 5 && System.nanoTime() >= minimumQuietTime) {
+                        if(!refreshRecovered&&!NativeRefreshPlatform.recover(token))return false;
                         if (restoreOfflinePower) restorePower(token);
                         clear(token); return true;
                     }

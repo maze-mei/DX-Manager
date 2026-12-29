@@ -1,4 +1,4 @@
-# DX Manager v2.5.0 - Third-Party Notices
+# DX Manager - Third-Party Notices
 
 DX Manager is an independently developed utility. The third-party binaries
 listed below are distributed without modification and remain under their
@@ -7,7 +7,7 @@ licenses.
 
 ## scrcpy
 
-DX Manager includes and uses scrcpy 5.0.1 to display and control Android
+DX Manager includes and uses scrcpy 5.2 to display and control Android
 devices.
 
 Copyright (C) 2018 Genymobile  
@@ -18,13 +18,13 @@ license text is provided in `scrcpy-LICENSE.txt` in this directory.
 
 Official project: https://github.com/Genymobile/scrcpy
 
-Bundled version: 5.0.1
+Bundled version: 5.2
 
 ## Android Debug Bridge (ADB)
 
 DX Manager includes Android Debug Bridge binaries from the Android Open
 Source Project. The scrcpy runtime contains platform-tools
-37.0.1-15733141, and the Windows 7/8.1 fallback contains platform-tools
+37.0.4-17106620, and the Windows 7/8.1 fallback contains platform-tools
 34.0.1-9979309.
 
 ADB source is distributed under the Apache License, Version 2.0. The complete
@@ -34,20 +34,20 @@ Official source: https://android.googlesource.com/platform/packages/modules/adb/
 
 ## SDL
 
-The Windows scrcpy client includes SDL 3.4.18, distributed under the zlib
+The Windows scrcpy client includes SDL 3.4.22, distributed under the zlib
 license.
 
 Copyright (C) 1997-2026 Sam Lantinga
 
 Official project and license:
-https://github.com/libsdl-org/SDL/blob/release-3.4.18/LICENSE.txt
+https://github.com/libsdl-org/SDL/blob/release-3.4.22/LICENSE.txt
 
 The complete notice is provided in `SDL3-LICENSE.txt` in this directory.
 
 ## FFmpeg libraries
 
 The Windows scrcpy client dynamically loads FFmpeg libraries including
-libavcodec 63.1.102, libavformat 63.1.102, libavutil 61.1.102, and
+libavcodec 63.24.100, libavformat 63.16.100, libavutil 61.19.100, and
 libswresample. The bundled build reports `LGPL version 2.1 or later` and does
 not report GPL components.
 
@@ -58,7 +58,7 @@ License and source information: https://ffmpeg.org/legal.html
 The complete LGPL 2.1 text is provided in `LGPL-2.1-LICENSE.txt` in this
 directory. The FFmpeg build also uses zlib; its license is provided in
 `zlib-LICENSE.txt`. Its AV1 decoder support uses dav1d, distributed under the
-BSD 2-Clause license; that notice is provided in `dav1d-LICENSE.txt`.
+BSD 2-Clause license (dav1d 1.5.5); that notice is provided in `dav1d-LICENSE.txt`.
 
 Official dav1d project and source:
 https://code.videolan.org/videolan/dav1d/

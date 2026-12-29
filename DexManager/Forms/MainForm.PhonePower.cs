@@ -16,6 +16,7 @@ namespace DexManager.Forms
             RunOnUi(delegate
             {
                 if (_exitInProgress || _systemShutdownInProgress || IsDisposed) return;
+                ApplyFrameRateScreenOffPolicy();
                 // A retained, control-only display can end without any scrcpy RunningChanged event.
                 // Reuse the existing per-phone/other-window guards and the user's restore preference.
                 QueueDeviceStayAwakeUpdate();
@@ -48,7 +49,19 @@ namespace DexManager.Forms
             foreach (var serial in GetScreenOffSerials())
                 RememberManagedSerial(serial);
             foreach (var serial in GetManagedSerials())
+            {
+                // A Native curtain keeps the panel interactive. Retire any earlier raw -S recovery
+                // for this phone, including a deferred wake on the other transport.
+                foreach (var context in GetAllDeviceContexts())
+                {
+                    var policy = context.Runtime.PhoneDisplayPolicy;
+                    if (policy == null || !policy.OwnsCurtainMode(serial)) continue;
+                    _managedSerialHistory.RemoveWhere(s => policy.SamePhone(s, serial));
+                    _deferredPhoneWakeSerials.RemoveWhere(s => policy.SamePhone(s, serial));
+                    break;
+                }
                 PublishPhonePowerState(serial);
+            }
 
             if (updateSelectedUi) UpdateRunningState();
             QueueDeviceStayAwakeUpdate();
@@ -99,6 +112,7 @@ namespace DexManager.Forms
             foreach (var context in GetAllDeviceContexts())
             {
                 if (context.Runtime.Scrcpy.RequiresPhoneScreenOn || context.Runtime.SingleWindows.RequiresPhoneScreenOn) continue;
+                if (context.Runtime.PhoneDisplayPolicy != null && context.Runtime.PhoneDisplayPolicy.SuppressAutomaticScreenOff) continue;
                 var dexSession = context.Runtime.Scrcpy
                     .GetSessionSnapshot();
                 if (dexSession.ScreenOffRequested)
@@ -140,6 +154,15 @@ namespace DexManager.Forms
                 _managedSerialHistory.Contains(serial) ||
                     _deferredPhoneWakeSerials.Contains(serial) ||
                     _phoneScreenWakeInProgress.Contains(serial));
+        }
+
+        private static bool CanRequestRawScreenOff(DeviceUiContext context, int fps)
+        {
+            if (FrameRateRules.RequiresScreenOn(fps)) return false;
+            if (context == null) return true;
+            var runtime = context.Runtime;
+            return !runtime.Scrcpy.RequiresPhoneScreenOn && !runtime.SingleWindows.RequiresPhoneScreenOn &&
+                (runtime.PhoneDisplayPolicy == null || !runtime.PhoneDisplayPolicy.SuppressAutomaticScreenOff);
         }
 
         private void RememberManagedSerial(string serial)
@@ -201,12 +224,18 @@ namespace DexManager.Forms
 
         private bool IsScreenOffRequestedForSerial(string serial)
         {
+            foreach (var context in GetAllDeviceContexts())
+                if (context.Runtime.PhoneDisplayPolicy != null && context.Runtime.PhoneDisplayPolicy.IsHiddenForSerial(serial)) return true;
+            var identity = _runtimeSessions.ResolveIdentity(serial);
             foreach (var candidate in GetScreenOffSerials())
             {
                 if (string.Equals(
                     candidate,
                     serial,
                     StringComparison.OrdinalIgnoreCase)) return true;
+                if (!string.IsNullOrWhiteSpace(identity) && !PhysicalDeviceRegistry.IsTemporaryIdentity(identity) &&
+                    string.Equals(identity, _runtimeSessions.ResolveIdentity(candidate), StringComparison.OrdinalIgnoreCase))
+                    return true;
             }
             return false;
         }
@@ -581,7 +610,7 @@ namespace DexManager.Forms
                 _logService.Diagnostic("Wake","Launch gate entered; waitMs="+watch.ElapsedMilliseconds);
                 foreach (var serial in serials)
                 {
-                    if (IsScreenOffRequestedForSerial(serial))
+                    if (IsScreenOffRequestedForSerial(serial) || HasCurtainMode(serial))
                     {
                         _logService.Diagnostic("Wake","Skipped serial="+serial+"; reason=another-managed-window-still-requests-screen-off");
                         continue;
@@ -595,6 +624,13 @@ namespace DexManager.Forms
             _logService.Diagnostic("Wake","Batch returned; accepted="+woken.Count+"/"+serials.Count+"; elapsedMs="+watch.ElapsedMilliseconds+
                 "; physical panel state was not queried.");
             return woken;
+        }
+
+        private bool HasCurtainMode(string serial)
+        {
+            foreach (var context in GetAllDeviceContexts())
+                if (context.Runtime.PhoneDisplayPolicy != null && context.Runtime.PhoneDisplayPolicy.OwnsCurtainMode(serial)) return true;
+            return false;
         }
 
         private bool WakePhoneScreen(string serial)

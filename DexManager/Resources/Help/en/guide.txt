@@ -1,7 +1,7 @@
 DX Manager User Guide
 
-Windows v3.0.1
-Uses shared DX Companion 3.0.0 (code 16) and scrcpy 5.0.1. Some pictures show an earlier interface.
+Windows v3.5.0
+Uses shared DX Companion 3.0.0 (code 18) and scrcpy 5.2. Some pictures show an earlier interface.
 
 1. Requirements
 
@@ -57,7 +57,7 @@ scrcpy starts.
 
 Do not copy DXManager.exe by itself. Keep the complete distribution,
 including the tools directory, scrcpy DLLs, scrcpy-server, and license
-files. This portable bundle includes scrcpy 5.0.1.
+files. This portable bundle includes scrcpy 5.2.
 
 [!IMPORTANT]
 Keep the phone connected and use Stop DeX, press Left Alt+F8, or
@@ -102,17 +102,18 @@ When starting Native DeX, DX Manager removes any simulated secondary displays co
 
 Native uses the phone's Samsung DeX environment. Simulated display keeps the existing path: it can show a small secondary-screen preview on the phone, starts quickly and offers experimental 120 FPS. Device/app behavior and desktop UI can differ between these paths.
 
-120 FPS and phone screen-on
+Experimental 120 FPS
 
-Native DeX runs at up to 60 FPS. If you select 120 FPS for DeX and accept the switch, DX Manager uses simulated display for that launch. Starting at 30 or 60 FPS uses your saved DeX mode.
+Native DeX and simulated display both support 120 FPS. Setting the maximum to 120 keeps your selected mode.
 
-To skip the mode-switch notice, expand Settings → Connection → Native DeX and enable Automatically use simulated display for 120 FPS. This is the same setting as the remember checkbox in the notice. The 120 FPS usage warning still appears on each launch.
+At 120 FPS, Turn phone screen off covers the phone with a black screen in Native DeX. Simulated displays and standalone windows need the phone screen on at 120 FPS.
 
-Selecting 120 FPS turns off and disables Turn phone screen off. Returning to 30 or 60 FPS restores your previous choice. Actual FPS depends on the phone, app and input activity.
+Native DeX and single windows on the same phone share the 120 Hz setting.
 
-Single windows on the same phone are limited to 60 FPS while the Native DeX display is running or waiting to reconnect. Their 120 FPS setting is kept. Once Native DeX closes, they can use their configured maximum.
+Closing the last 120 FPS window or disconnecting restores the phone’s refresh rate.
 
 To see the actual frame rate, select Settings → Diagnostics → Open log window. Focus the scrcpy window and press left Alt+I to show FPS in the log. Press it again to turn the counter off.
+
 
 Thirty-second reconnection grace
 
@@ -175,6 +176,23 @@ When settings have changed, selecting the run button cleans up the existing
 DeX session when necessary and restarts it with the new values.
 
 To stop scrcpy from forwarding sound to the PC, add --no-audio under Advanced options and restart the session.
+
+Advanced options let you choose the video codec, audio playback and fullscreen startup.
+
+Phone mirroring
+
+Select the mirroring tab, set the bitrate and click Start mirroring. Leave the start app set to None to see the current phone screen, or select an app to open. Resolution, DPI, maximum FPS and dynamic window sizing are unavailable in this mode. Stopping mirroring or disconnecting ends its Stay awake request.
+
+Battery and temperature
+
+Click the temperature in the main window to switch between battery temperature and an estimated SoC temperature. The estimate averages the available CPU, GPU and memory readings. DX Manager remembers your choice per phone and updates the card and window titles together.
+
+Donate
+
+Open Settings → Donate to choose Buy Me a Coffee, PayPal or GitHub Sponsors.
+
+If the mouse moves on the DeX desktop or in another app window while you’re mirroring, turn off HID mouse in the mirroring tab and restart mirroring.
+
 
 4. Single-Window Mode
 
@@ -270,6 +288,16 @@ and RSA authorization. Then run
 Settings > Diagnostics > Run environment check.
 
 7. Wireless Connection
+
+USB and wireless reset
+
+To stop wireless retries, select the phone in Settings → Connection and choose USB. This keeps the saved address.
+To clear the address, choose Reset wireless connection below the encrypted connection option and confirm. DX Manager switches that phone to USB. Android pairing, app profiles and other phones are unchanged.
+
+QR pairing and encrypted connections
+
+Choose Pair with QR under Settings → Connection → Wi-Fi ADB. Scan within two minutes from Developer options → Wireless debugging → Pair device with QR code. To switch from USB, turn on wireless debugging and select USB → Wi-Fi (TLS). Confirm Wi-Fi before unplugging.
+
 
 Prepare Wireless ADB over USB
 
@@ -382,20 +410,39 @@ below use left Alt, one of scrcpy's default shortcut modifiers.
 | Alt+V | Synchronize the PC clipboard and paste |
 | Ctrl+V | Send Ctrl+V to the active Android app (app-dependent) |
 
-Other official scrcpy 5.0.1 shortcuts
+Other official scrcpy 5.2 shortcuts
 may work, but some Android system shortcuts can do nothing or act on the
 phone's primary display instead of the simulated DeX display.
 
 Mini control bar
 
-When Settings > General > Show a mini control bar beside scrcpy windows is
+The mini bar uses Dark mode independently of the main window theme. Light-mode mini bar rendering is retained for future use.
+
+
+When Settings → General → Mini control bar is
 enabled, each DeX and single-app window has its own narrow control bar. It
 follows the associated scrcpy window and provides phone screen off/on, power,
 fullscreen, 1:1 window size, capture, and Open DX Manager actions. Hover
 over a button to see its description and matching shortcut.
 
-The control bar may be placed on the left or right under Settings >
-General, and its bottom button collapses or expands it. It follows the
+Expand that setting to choose left or right placement, Show the mini bar inside
+the window, and Auto-hide the mini bar. Inside placement uses a 30%-opacity
+background with opaque icons. Outside placement uses the opaque background.
+Use the switch at the bottom of the mini bar to toggle auto-hide. With auto-hide enabled, move the PC cursor
+near the selected edge to show the bar. With HID mouse, press Alt to release the
+PC cursor first. The full bar is shown without scrolling. The bar is hidden
+while capturing a screenshot.
+
+Enable Settings → General → Remember the last window position to restore
+positions separately for each phone's DeX and Window 1–3. USB and Wi-Fi connections
+to the same phone share those positions. The saved Windows client coordinates
+are passed to scrcpy on launch. An unavailable monitor is corrected into the
+current desktop. These new options are off by default.
+
+Expand Remember the last window position and select Reset all positions
+to clear the saved positions for every phone's DeX and app windows.
+
+The mini bar follows the
 associated window's activation, minimization, and stacking order, so a bar
 from a background session should not cover the active session.
 
@@ -417,6 +464,8 @@ Exit. Keep the phone connected until session cleanup is complete.
 
 Session Log
 
+Select Log app switches at the bottom right of the log window to record the package names of apps you switch to. This option resets when you restart DX Manager. AI app line breaks work independently.
+
 Log View shows the current session and supports manual saving. Settings → Diagnostics → Open session log → Automatically save session logs writes session and diagnostic files under the app logs folder. Off for fresh settings; an existing saved preference is preserved. Disabling it keeps in-memory history and existing files.
 
 In Log View, important progress entries use purple for the entire timestamp/level/message, warnings/errors use orange/red, and routine tool/scrcpy output keeps the normal color. Saved files do not gain color tags.
@@ -431,7 +480,7 @@ The log may include:
 
 ADB prints the common protocol banner Android Debug Bridge version 1.0.41
 for multiple platform-tools releases. DX Manager displays the actual build
-from the following Version ... line, such as 37.0.1-15733141 for the
+from the following Version ... line, such as 37.0.4-17106620 for the
 bundled scrcpy ADB or 34.0.1-9979309 for the bundled legacy ADB.
 
 Update checks
@@ -490,7 +539,7 @@ selected app, then try again.
 
 12. DX Companion app (Optional)
 
-DX Companion is an optional Android 13+ transfer and recovery app. The current bundle is 3.0.0 (code 16), shared with the Store edition. Basic DeX and single windows remain usable without it.
+DX Companion is an optional Android 13+ transfer and recovery app. The current bundle is 3.0.0 (code 18), shared with the Store edition. Basic DeX and single windows remain usable without it.
 
 Installation and one-time permission grant
 

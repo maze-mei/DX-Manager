@@ -45,6 +45,7 @@ internal static class TransferUiIntegrationTests
     {
         var queue = new List<FileTransferQueueEntry>();
         for (var i = 0; i < 5; i++) queue.Add((FileTransferQueueEntry)Model(typeof(FileTransferQueueEntry),
+            i == 0 ? "Evangelion.3.0.1.01.Thrice.Upon.a.Time.2021.REPACK.1080p.AMZN.WEB-DL.DDP5.1.H.264-RMB.mkv" :
             "사진 " + (i + 1) + " · 긴 한글 파일 이름이 잘리는 경우를 확인합니다.jpg", 1048576L, i == 0));
         return (FileTransferProgress)Model(typeof(FileTransferProgress), 1L, "fixture-request", "fixture-session",
             stage, "사진 1.jpg", "사진 1.jpg", 1048576L, 0, 1, 0, 4, queue, DateTime.UtcNow.AddSeconds(-23), false, 5,

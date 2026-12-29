@@ -142,10 +142,11 @@ namespace DexManager.Forms
                 LocalizationService.Get("Settings.Keyboard"),
                 LocalizationService.Get("Settings.Diagnostics"),
                 LocalizationService.Get("Settings.About"),
-                "Companion"
+                "Companion",
+                StoreUiText.Get("SettingsNavSponsor.Content", "Sponsors")
             };
-            var order = new[] { 0, 2, 4, 1, 5, 6, 3 };
-            var symbols = new[] { UiSymbol.Settings, UiSymbol.Link, UiSymbol.Folder, UiSymbol.Keyboard, UiSymbol.Information, UiSymbol.Information, UiSymbol.Phone };
+            var order = new[] { 0, 2, 4, 1, 5, 7, 3, 6 };
+            var symbols = new[] { UiSymbol.Settings, UiSymbol.Link, UiSymbol.Folder, UiSymbol.Keyboard, UiSymbol.Information, UiSymbol.Information, UiSymbol.Phone, UiSymbol.Sponsor };
             for (var index = 0; index < labels.Length; index++)
             {
                 var pageIndex = index;

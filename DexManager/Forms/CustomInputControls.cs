@@ -25,6 +25,7 @@ namespace DexManager.Forms
         }
 
         public IList<object> Items { get; private set; }
+        public bool HeaderMode { get; set; }
         public bool CenterSelectedText { get; set; }
         public bool CenterInWholeField { get; set; }
 
@@ -140,7 +141,8 @@ namespace DexManager.Forms
             UiText.Configure(e.Graphics);
             var colors = ThemeColors.Current;
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            DrawFieldBackground(e.Graphics, ClientRectangle, Focused, Enabled);
+            if (HeaderMode) DesktopSurface.PaintBehind(e.Graphics, this);
+            else DrawFieldBackground(e.Graphics, ClientRectangle, Focused, Enabled);
 
             var text = SelectedItem == null
                 ? string.Empty
@@ -278,7 +280,14 @@ namespace DexManager.Forms
         public string PlaceholderText
         {
             get { return _placeholderText; }
-            set { _placeholderText = value; if (_display != null) { _display.PlaceholderText = value; _display.Invalidate(); } if(_editor!=null && _editor.IsHandleCreated)SetCueBanner(_editor.Handle,0x1501,new IntPtr(1),value??string.Empty); }
+            set
+            {
+                _placeholderText = value;
+                _display.PlaceholderText = value;
+                _display.Invalidate();
+                if (_editor.IsHandleCreated) ApplyCueBanner();
+                LayoutChildren();
+            }
         }
 
         public ThemedTextControl()
@@ -302,7 +311,7 @@ namespace DexManager.Forms
                 Font = Font
             };
             _editor.TextChanged += Editor_TextChanged;
-            _editor.HandleCreated += delegate {SetCueBanner(_editor.Handle,0x1501,new IntPtr(1),_placeholderText??string.Empty);};
+            _editor.HandleCreated += delegate { ApplyCueBanner(); };
             _editor.Enter += Editor_Enter;
             _editor.Leave += Editor_Leave;
 
@@ -379,6 +388,7 @@ namespace DexManager.Forms
             if (_display != null)
             {
                 _display.DisplayText = base.Text ?? string.Empty;
+                if (_usePasswordMask && !string.IsNullOrEmpty(_placeholderText)) LayoutChildren();
                 _display.Invalidate();
             }
             base.OnTextChanged(e);
@@ -428,6 +438,19 @@ namespace DexManager.Forms
             base.OnPaint(e);
         }
 
+        // Native password cue banners use the system color even in our dark theme.
+        // Keep the edit control focused for input and the caret, and paint the hint
+        // separately so it is never part of the secret or its bullet mask.
+        private bool ShowPasswordHint
+        {
+            get { return _usePasswordMask && !string.IsNullOrEmpty(_placeholderText) && _editor.TextLength == 0; }
+        }
+
+        private void ApplyCueBanner()
+        {
+            SetCueBanner(_editor.Handle, 0x1501, new IntPtr(1), _usePasswordMask ? string.Empty : _placeholderText ?? string.Empty);
+        }
+
         private void Editor_TextChanged(object sender, EventArgs e)
         {
             if (_syncingText) return;
@@ -438,7 +461,7 @@ namespace DexManager.Forms
 
         private void Editor_Enter(object sender, EventArgs e)
         {
-            _display.Visible = false;
+            _display.Visible = ShowPasswordHint;
             _selectAllOnFocus = true;
             BeginInvoke((Action)delegate
             {
@@ -461,7 +484,7 @@ namespace DexManager.Forms
         {
             if (!Enabled || e.Button != MouseButtons.Left) return;
             _selectAllOnFocus = true;
-            _display.Visible = false;
+            _display.Visible = ShowPasswordHint;
             _editor.Focus();
         }
 
@@ -470,13 +493,15 @@ namespace DexManager.Forms
             if (_editor == null || _display == null) return;
 
             var editorHeight = _editor.PreferredHeight;
+            var hint = ShowPasswordHint;
+            if (_usePasswordMask) _display.Visible = hint || !_editor.Focused;
             _editor.SetBounds(
                 10,
                 Math.Max((Height - editorHeight) / 2, 1),
-                Math.Max(Width - 20, 0),
+                hint ? 2 : Math.Max(Width - 20, 0),
                 editorHeight);
             _display.SetBounds(
-                10,
+                hint ? 12 : 10,
                 1,
                 Math.Max(Width - 20, 0),
                 Math.Max(Height - 2, 0));
@@ -523,7 +548,7 @@ namespace DexManager.Forms
                 var value = DisplayText ?? string.Empty;
                 var placeholder = value.Length == 0 && !string.IsNullOrEmpty(PlaceholderText);
                 if (placeholder) value = PlaceholderText;
-                if (UsePasswordMask)
+                if (UsePasswordMask && !placeholder)
                     value = new string('\u2022', value.Length);
 
                 var flags = TextFormatFlags.Left |
@@ -565,6 +590,7 @@ namespace DexManager.Forms
         public int MaxLength { get; set; }
         public bool UsePasswordMask { get; set; }
         public bool CenterText { get; set; }
+        public string PlaceholderText { get; set; }
         public bool UseMiddleEllipsis { get; set; }
 
         public void SelectAll()
@@ -753,6 +779,9 @@ namespace DexManager.Forms
                         Math.Max(Width - 20, 0),
                         format);
                 }
+                if (value.Length == 0 && !string.IsNullOrEmpty(PlaceholderText))
+                    DrawText(e.Graphics, PlaceholderText, TextLeft(e.Graphics, PlaceholderText, format),
+                        textY, colors.TextTertiary, format);
                 var textLeft = TextLeft(e.Graphics, displayValue, format);
                 DrawText(
                     e.Graphics,

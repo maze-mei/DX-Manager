@@ -17,6 +17,21 @@ namespace DexManager.MultiDeviceTests
 {
     internal static partial class Program
     {
+        private static void RetiredDesktopFlagMigratesOnce()
+        {
+            var settings = AppSettings.CreateDefault();
+            settings.DesktopPreviewMigrated = false;
+            var slot = settings.SingleWindowSlots[1];
+            slot.AdditionalArguments = "--record=\"demo --vd-desktop-mode clip.mp4\" --vd-desktop-mode --no-audio";
+            settings.EnsureDefaults();
+            if (settings.SingleWindowSlots[1].AdditionalArguments.TrimEnd() != "--record=\"demo --vd-desktop-mode clip.mp4\"  --no-audio")
+                throw new Exception("Legacy desktop flag migration changed unrelated arguments");
+            settings.SingleWindowSlots[1].AdditionalArguments = "--vd-desktop-mode";
+            settings.EnsureDefaults();
+            if (settings.SingleWindowSlots[1].AdditionalArguments != "--vd-desktop-mode")
+                throw new Exception("Explicit advanced argument removed after migration");
+        }
+
         private static int _passed;
 
         private static int Main(string[] args)
@@ -43,6 +58,7 @@ namespace DexManager.MultiDeviceTests
 
             var tests = new Action[]
             {
+                RetiredDesktopFlagMigratesOnce,
                 MergesUsbAndWirelessForSamePhysicalDevice,
                 HonorsExplicitAuthorizedTransport,
                 NewLaunchPrefersUsbWithoutMigratingRunningWireless,
@@ -96,6 +112,7 @@ namespace DexManager.MultiDeviceTests
                 KeepsTransferOutputDrainBounded,
                 TerminatesOnlyConfiguredBundledExecutablePath,
                 SerializesConcurrentSettingsSaves,
+                RecoversOlderValidSettingsTemp,
                 PreservesSharedStorageRootTransferTargets,
                 KeepsSanitizedSiblingNamesDistinct,
                 UsesShortPartialNameForLongFinalFile,
@@ -178,6 +195,8 @@ namespace DexManager.MultiDeviceTests
             True(!new PortableOnboardingService(folder).ShouldShowNoticeForLaunch(),"second launch must respect acknowledgement");
             True(!new PortableOnboardingService(folder).ShouldShowNoticeForLaunch(),"later launches must not repeat consent");
             Equal(accepted,File.ReadAllText(path),"checking first-run state must not change acknowledgement data");
+            File.WriteAllText(path, "{\"FirstRunNoticeVersion\":1}");
+            True(!new PortableOnboardingService(folder).ShouldShowNoticeForLaunch(), "earlier consent survives upgrades");
         }
         private static void RejectsCorruptOrUnwritableOnboardingState()
         {
@@ -1671,6 +1690,36 @@ namespace DexManager.MultiDeviceTests
                 try { Directory.Delete(root, true); }
                 catch { }
             }
+        }
+
+        private static void RecoversOlderValidSettingsTemp()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "DXManager.Recovery." + Guid.NewGuid().ToString("N"));
+            try
+            {
+                using (var log = new LogService())
+                {
+                    var service = new SettingsService(log, root);
+                    var settings = AppSettings.CreateDefault();
+                    settings.Connection.WirelessHost = "192.0.2.133";
+                    settings.Features.PhoneToPcTransferEnabled = false;
+                    service.Save(settings);
+                    var path = service.SettingsFilePath;
+                    var partial = File.ReadAllText(path).Replace("\"ManagedFileTransferEnabled\":true,", "");
+                    True(!partial.Contains("ManagedFileTransferEnabled"), "test removes just the missing transfer field");
+                    File.WriteAllText(path, partial);
+                    var valid = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                    File.Move(path, valid);
+                    File.SetLastWriteTimeUtc(valid, DateTime.UtcNow.AddMinutes(-1));
+                    File.WriteAllText(path + "." + Guid.NewGuid().ToString("N") + ".tmp", "{");
+                    var recovered = service.Load();
+                    True(recovered.Connection.WirelessHost == "192.0.2.133",
+                        "a truncated newest temp must not hide the remaining valid settings");
+                    True(recovered.Features.ManagedFileTransferEnabled && !recovered.Features.PhoneToPcTransferEnabled,
+                        "missing transfer defaults recover without overriding a saved false");
+                }
+            }
+            finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
         }
 
         private static void SerializesConcurrentSettingsSaves()

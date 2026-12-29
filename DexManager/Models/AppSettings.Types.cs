@@ -7,6 +7,17 @@ namespace DexManager.Models
     [DataContract]
     public sealed class DeviceRunSettingsProfile
     {
+        [DataMember(Order = 41)] public ScrcpySettings Mirror { get; set; }
+
+        public ScrcpySettings MirrorOptions()
+        {
+            return Mirror ?? (Mirror = new ScrcpySettings {
+                BitRate = "8M", MaxFps = 60, UseHidKeyboard = true, UseHidMouse = true,
+                StayAwake = true, AdditionalArguments = string.Empty
+            });
+        }
+
+        [DataMember(Order = 40)] public bool PreferBatteryTemperature { get; set; }
         [DataMember(Order = 1)] public string DeviceIdentity { get; set; }
         [DataMember(Order = 2)]
         public VirtualDisplaySettings VirtualDisplay { get; set; }
@@ -268,7 +279,18 @@ namespace DexManager.Models
     [TypeConverter(typeof(ExpandableObjectConverter))]
     public sealed class FeatureSettings
     {
-        [DataMember(Order = 30)] public bool AutoSwitchToLegacyFor120Fps { get; set; }
+        [OnDeserializing]
+        private void SetMissingProtectionDefaults(StreamingContext context)
+        {
+            // Explicit saved false values are applied after this callback.
+            DisableStayAwakeOnStop = true;
+            ManagedFileTransferEnabled = true;
+            PhoneToPcTransferEnabled = true;
+        }
+
+        [DataMember(Order = 32)] public bool MiniControlBarInsideWindow { get; set; }
+        [DataMember(Order = 33)] public bool MiniControlBarAutoHide { get; set; }
+        [DataMember(Order = 34)] public bool RememberScrcpyWindowPosition { get; set; }
         [DataMember(Order = 31)] public bool AutoSaveSessionLogs { get; set; }
         [DataMember(Order = 1)] public bool StartWithWindows { get; set; }
         [DataMember(Order = 2)] public bool StartMinimizedToTray { get; set; }
@@ -287,9 +309,29 @@ namespace DexManager.Models
     }
 
     [DataContract]
+    public sealed class ScrcpyWindowPosition
+    {
+        [DataMember(Order = 1)] public string DeviceIdentity { get; set; }
+        [DataMember(Order = 2)] public int Mode { get; set; }
+        [DataMember(Order = 3)] public int X { get; set; }
+        [DataMember(Order = 4)] public int Y { get; set; }
+        [DataMember(Order = 5)] public string MonitorName { get; set; }
+        [DataMember(Order = 6)] public int WorkAreaLeft { get; set; }
+        [DataMember(Order = 7)] public int WorkAreaTop { get; set; }
+        [DataMember(Order = 8)] public int ClientWidth { get; set; }
+        [DataMember(Order = 9)] public int ClientHeight { get; set; }
+    }
+
+    [DataContract]
     [TypeConverter(typeof(ExpandableObjectConverter))]
     public sealed class KeyMappingSettings
     {
+        [OnDeserializing]
+        private void SetMissingHotkeyDefault(StreamingContext context)
+        {
+            UseLowLevelHotkeys = true;
+        }
+
         [DataMember(Order = 1)] public string CaptureHotkey { get; set; }
         [DataMember(Order = 2)] public string ExitHotkey { get; set; }
         [DataMember(Order = 3)] public bool UseLowLevelHotkeys { get; set; }

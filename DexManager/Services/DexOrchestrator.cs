@@ -66,6 +66,7 @@ namespace DexManager.Services
         private bool WantsNativeDisplay { get { return _nativeDex!=null && GetDeviceRunSettings().VirtualDisplay.ActivationMode!=DexDisplayMode.LegacyOverlay; } }
         public bool UsesNativeDisplay { get { return _currentSession!=null&&_currentSession.DisplayLease!=null?_currentSession.DisplayLease.IsNativeDex:(_nativeDex!=null&&_nativeDex.HasRetainedDisplay)||WantsNativeDisplay; } }
         public VirtualDisplayLease RetainedNativeLease { get { return _nativeDex==null?null:_nativeDex.RetainedLease; } }
+        public bool HasActiveNativeDisplay { get { return _nativeDex!=null && _nativeDex.HasActiveControl && _nativeDex.HasRetainedDisplay; } }
         public bool HasRetainedNativeForSerial(string serial) { return _nativeDex!=null&&_nativeDex.HasPendingForSerial(serial); }
         public Task ResumeAsync(string serial) { return Task.Run(delegate { lock(_operationGate)StartCore(serial,null,false,true); }); }
         public void UpdateNativeViewerState() {
@@ -100,6 +101,7 @@ namespace DexManager.Services
                         delegate { return IsShutdownRequested || (connectionIsCurrent != null && !connectionIsCurrent()); },
                         settings.Scrcpy.StayAwake, _settings.Features.DisableStayAwakeOnStop, true);
                     UpdateNativeViewerState();
+                    _nativeDex.RefreshHighRefreshDemandAsync();
                 }
             });
         }
@@ -250,8 +252,6 @@ namespace DexManager.Services
             if(_currentSession!=null&&_currentSession.DisplayLease!=null&&_currentSession.DisplayLease.IsNativeDex&&!_scrcpyService.IsRunning)ClearSession(_currentSession);
             CleanupStaleSession(serial);
             var native = resumeOnly || (_nativeDex!=null && runSettings.VirtualDisplay.ActivationMode==DexDisplayMode.Native);
-            if(native && FrameRateRules.RequiresScreenOn(runSettings.Scrcpy.MaxFps))
-                throw new InvalidOperationException(LocalizationService.Get("Error.Native.Fps120RequiresLegacy"));
             if (native) runSettings = SnapshotRunSettings(runSettings);
 
             VirtualDisplayLease lease = null;
@@ -259,7 +259,11 @@ namespace DexManager.Services
             try
             {
                 if(native) {
-                    lease=_nativeDex.Start(serial,runSettings.VirtualDisplay,delegate{return IsShutdownRequested;},runSettings.Scrcpy.StayAwake,_settings.Features.DisableStayAwakeOnStop,resumeOnly);
+                    var package = (runSettings.Scrcpy.StartAppPackage ?? "").Trim();
+                    var scrcpyStopsBrowser = package == "+" + NativeDexSessionService.SamsungBrowser ||
+                        (runSettings.Scrcpy.ForceStopStartApp && package == NativeDexSessionService.SamsungBrowser);
+                    lease=_nativeDex.Start(serial,runSettings.VirtualDisplay,delegate{return IsShutdownRequested;},runSettings.Scrcpy.StayAwake,
+                        _settings.Features.DisableStayAwakeOnStop,resumeOnly,!resumeOnly && !scrcpyStopsBrowser);
                     if(lease==null)return;
                 } else if(_nativeDex!=null&&!_nativeDex.RecoverForSerial(serial))throw new InvalidOperationException("Stop the pending native session before changing DeX activation mode.");
                 _launchCoordinator.RunExclusive(delegate
@@ -286,6 +290,10 @@ namespace DexManager.Services
                     throw new InvalidOperationException(
                         LocalizationService.Get(
                             "Error.Scrcpy.ExitedBeforeWindow"));
+
+                if(native&&FrameRateRules.RequiresScreenOn(runSettings.Scrcpy.MaxFps))
+                    _nativeDex.RequireHighRefresh(delegate{return IsShutdownRequested;});
+                else if(native) _nativeDex.RefreshHighRefreshDemandAsync();
 
                 TrackSession("DeX", serial, lease, runSettings.Scrcpy.StartAppPackage);
                 if(native)UpdateNativeViewerState();
@@ -464,7 +472,7 @@ namespace DexManager.Services
                             var settings = SnapshotRunSettings(GetDeviceRunSettings());
                             if (_nativeDex.Start(serial, settings.VirtualDisplay, delegate { return IsShutdownRequested; },
                                 settings.Scrcpy.StayAwake, _settings.Features.DisableStayAwakeOnStop, true) != null) {
-                                UpdateNativeViewerState();return;
+                                UpdateNativeViewerState();_nativeDex.RefreshHighRefreshDemandAsync();return;
                             }
                         }
                         SuspendNativeCore();

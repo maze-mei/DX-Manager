@@ -49,7 +49,19 @@ public final class NativeDexTests {
         public void connectWifiDisplayWithConfig(Object config,Object callback){}
     }
 
+    static void testSensorFields() throws Exception {
+        java.util.Map<String,Integer> fields = new java.util.LinkedHashMap<>();
+        for (String key : new String[]{"level","scale","status","temperature","Thermal Status"}) fields.put(key,null);
+        java.lang.reflect.Method parse = io.github.mazemei.dxmnativedex.PhoneTelemetry.class.getDeclaredMethod("parse",
+                java.io.InputStream.class, java.util.Map.class);
+        parse.setAccessible(true);
+        String data = "  level: 73\nscale: 100\nstatus: 2\n temperature: 286\nThermal Status: 1\nlevel: 30\n";
+        parse.invoke(null, new java.io.ByteArrayInputStream(data.getBytes("UTF-8")), fields);
+        check(fields.get("level")==73 && fields.get("status")==2,"telemetry preserves current battery values");
+        check(fields.get("temperature")==286 && fields.get("Thermal Status")==1,"battery temperature and thermal state are independent");
+    }
     public static void main(String[] args) throws Exception {
+        testSensorFields();
         check(NativeIdentity.name(TOKEN).equals("DXM-Native-0123456789ab"),"Unique display name");
         check(NativeIdentity.address(TOKEN).equals("02:01:23:45:67:89"),"Stable local peer identity");
         check(NativeIdentity.matches(TOKEN,"02:01:23:45:67:89"),"Peer match");
@@ -97,6 +109,7 @@ public final class NativeDexTests {
         passed+=NativeBluetoothPreserverTests.run();
         passed+=NativeBrowserCleanupTests.run();
         passed+=NativeMetricsVerifierTests.run();
+        NativeRefreshRateTests.run(); PhoneCurtainStateTests.run();
         System.out.println("All native Java tests passed: "+passed);
     }
 

@@ -71,7 +71,7 @@ namespace DexManager.Services
             ProcessRunner processRunner)
         {
             var major = 5;
-            var minor = 0;
+            var minor = 2;
             var sdlMajor = 3;
             string reportedVersion = null;
 
@@ -117,7 +117,7 @@ namespace DexManager.Services
             }
             catch
             {
-                // Preserve the pinned scrcpy 5.0.1 behavior if probing fails.
+                // Preserve the pinned scrcpy 5.2 behavior if probing fails.
             }
 
             return new ScrcpyRuntimeInfo(major, minor, sdlMajor, reportedVersion);
@@ -189,6 +189,30 @@ namespace DexManager.Services
         private bool _turnScreenOffRequested;
         private int _runningMaxFps;
         internal Func<bool> CanTurnPhoneScreenOff { get; set; }
+        internal PhoneDisplayPolicyService PhoneDisplayPolicy { get; set; }
+        private int[] _screenShortcutModifiers = ScrcpyScreenShortcut.Parse(null);
+        internal int[] ShortcutKeys(IntPtr window, int pid)
+        {
+            lock (_syncRoot)
+                return window == _mainWindowHandle && IsProcessRunning(_process) && _process.Id == pid
+                    ? ScrcpyScreenShortcut.PreferredKeys(_screenShortcutModifiers) : null;
+        }
+        internal bool IsScreenShortcut(IntPtr window, Func<int, bool> down)
+        {
+            lock (_syncRoot) return window == _mainWindowHandle && IsProcessRunning(_process) &&
+                ScrcpyScreenShortcut.Matches(_screenShortcutModifiers, down);
+        }
+
+        internal IList<PhoneDisplaySession> GetPhoneDisplaySessions()
+        {
+            lock (_syncRoot)
+            {
+                if (_mainWindowHandle == IntPtr.Zero || _stopping || !IsProcessRunning(_process)) return new List<PhoneDisplaySession>();
+                return new List<PhoneDisplaySession> { new PhoneDisplaySession {
+                    Key = "dex:" + _process.Id, Serial = _targetSerial,
+                    HighRefresh = FrameRateRules.RequiresScreenOn(_runningMaxFps), HideRequested = _turnScreenOffRequested } };
+            }
+        }
         public bool RequiresPhoneScreenOn
         {
             get { lock (_syncRoot) return FrameRateRules.RequiresScreenOn(_runningMaxFps) && IsProcessRunning(_process); }
@@ -235,6 +259,7 @@ namespace DexManager.Services
 
         public int LastExitCode { get; private set; }
         public event EventHandler RunningChanged;
+        internal ScrcpyWindowPositionService WindowPositions { get; set; }
 
         public void RequestShutdown()
         {
@@ -416,7 +441,7 @@ namespace DexManager.Services
                 throw new ArgumentException(
                     LocalizationService.Get("Error.Adb.SerialEmpty"),
                     "serial");
-            ValidateAdditionalArguments(settings.AdditionalArguments);
+            ValidateAdditionalArguments(settings.AdditionalArguments, false);
 
             var arguments = new List<string>
             {
@@ -464,6 +489,8 @@ namespace DexManager.Services
                 arguments.Add("--start-app=" + packageName);
             }
 
+            if (WindowPositions != null)
+                arguments.AddRange(WindowPositions.BuildArguments(serial, 0, settings.AdditionalArguments));
             if (!string.IsNullOrWhiteSpace(settings.AdditionalArguments))
             {
                 arguments.Add(settings.AdditionalArguments.Trim());
@@ -493,10 +520,24 @@ namespace DexManager.Services
                 LocalizationService.Get("Update.VersionUnavailable"));
             return match.Groups[1].Value;
         }
+        internal const string DesktopModeArgument = "--vd-desktop-mode";
+
         public static void ValidateAdditionalArguments(string arguments)
         {
+            ValidateAdditionalArguments(arguments, true);
+        }
+
+        internal static void ValidateAdditionalArguments(string arguments, bool singleWindow)
+        {
+            bool desktop = false, noDecorations = false;
             foreach (var token in TokenizeArguments(arguments))
             {
+                if (token == DesktopModeArgument) desktop = true;
+                if (token == "--no-vd-system-decorations") noDecorations = true;
+                if (desktop && !singleWindow)
+                    throw new InvalidOperationException(LocalizationService.Get("Error.Scrcpy.VdDesktopOnly"));
+                if (desktop && noDecorations)
+                    throw new InvalidOperationException(LocalizationService.Get("Error.Scrcpy.VdDesktopConflict"));
                 var option = token;
                 var equalsIndex = option.IndexOf('=');
                 if (equalsIndex > 0)
@@ -554,7 +595,7 @@ namespace DexManager.Services
             return false;
         }
 
-        private static IEnumerable<string> TokenizeArguments(string value)
+        internal static IEnumerable<string> TokenizeArguments(string value)
         {
             var tokens = new List<string>();
             var token = new StringBuilder();
@@ -649,6 +690,7 @@ namespace DexManager.Services
                 }
 
                 CleanupStaleProcess();
+                if (PhoneDisplayPolicy != null) PhoneDisplayPolicy.PrepareForStart(settings.MaxFps);
                 Process process = null;
                 string transferSessionId = null;
                 try
@@ -668,8 +710,11 @@ namespace DexManager.Services
                                     "Error.Scrcpy.FileNotFound"),
                                 _scrcpyPath);
 
-                        var pushTarget = _fileTransferCoordinator
-                            .PrepareScrcpyPushTarget(serial);
+                    }
+                    // The launch coordinator still serializes starts. Do not block input lookups on ADB.
+                    var pushTarget = _fileTransferCoordinator.PrepareScrcpyPushTarget(serial);
+                    lock (_syncRoot)
+                    {
                         var arguments = BuildArguments(
                             settings,
                             displayId,
@@ -693,7 +738,9 @@ namespace DexManager.Services
                         _process = process;
                         _stopping = false;
                         _stayAwakeRequested = settings.StayAwake;
-                        _turnScreenOffRequested = settings.TurnScreenOff && !FrameRateRules.RequiresScreenOn(settings.MaxFps);
+                        _turnScreenOffRequested = settings.TurnScreenOff && FrameRateRules.AllowsScreenOffOption(settings.MaxFps,
+                            PhoneDisplayPolicy != null && PhoneDisplayPolicy.ShouldUseCurtain(settings.MaxFps));
+                        _screenShortcutModifiers = ScrcpyScreenShortcut.Parse(settings.AdditionalArguments);
                         _targetSerial = serial;
                         _displayId = displayId;
                         _mainWindowHandle = IntPtr.Zero;
@@ -730,7 +777,7 @@ namespace DexManager.Services
                         process.Id);
                     process.BeginOutputReadLine();
                     process.BeginErrorReadLine();
-                    WaitForMainWindow(process);
+                    WaitForMainWindow(process, serial);
                     started = true;
                 }
                 catch
@@ -738,7 +785,8 @@ namespace DexManager.Services
                     if (process != null)
                     {
                         StopPhoneKeepActive(process, false);
-                        AbortStart(process);
+                        try { AbortStart(process); }
+                        finally { RaiseRunningChanged(); }
                     }
                     else _fileTransferCoordinator.EndSession(
                         transferSessionId);
@@ -756,6 +804,11 @@ namespace DexManager.Services
 
         internal void Stop(bool transportLost)
         {
+            StopOwned(transportLost, null);
+        }
+
+        private void StopOwned(bool transportLost, Process expected)
+        {
             var stopped = false;
             _launchCoordinator.RunExclusive(delegate
             {
@@ -765,6 +818,7 @@ namespace DexManager.Services
                 {
                     process = _process;
                     if (process == null || _stopping) return;
+                    if (expected != null && !ReferenceEquals(process, expected)) return;
                     _stopping = true;
                     _mainWindowHandle = IntPtr.Zero;
                     serial = _targetSerial;
@@ -1016,6 +1070,7 @@ namespace DexManager.Services
             }
 
             if (!ownedProcess) return;
+            if (WindowPositions != null) WindowPositions.Save(process);
             if (keepActive != null) keepActive.Stop(transportLost);
             _fileTransferCoordinator.EndSession(transferSessionId);
             _logService.Progress(DeviceLogFormatter.ForSerial(
@@ -1026,7 +1081,7 @@ namespace DexManager.Services
             QueueDrainAndDispose(process);
         }
 
-        private void WaitForMainWindow(Process process)
+        private void WaitForMainWindow(Process process, string serial)
         {
             var stopwatch = Stopwatch.StartNew();
             while (stopwatch.ElapsedMilliseconds < _processTimeoutMs)
@@ -1064,6 +1119,7 @@ namespace DexManager.Services
                         LocalizationService.Format(
                             "Log.Scrcpy.WindowReady",
                             process.Id)));
+                    if (WindowPositions != null) WindowPositions.Track(process, handle, serial, 0);
                     QueueWindowMonitor(process, handle);
                     return;
                 }
@@ -1142,6 +1198,7 @@ namespace DexManager.Services
 
         private void EnsureProcessStopped(Process process)
         {
+            if (WindowPositions != null) WindowPositions.Save(process);
             if (!IsProcessRunning(process)) return;
             var closeRequested = process.CloseMainWindow();
             if (closeRequested &&
@@ -1227,25 +1284,28 @@ namespace DexManager.Services
                 var missingChecks = 0;
                 while (true)
                 {
+                    bool owned;
                     lock (_syncRoot)
                     {
-                        if (!ReferenceEquals(_process, process) ||
-                            _stopping ||
-                            _mainWindowHandle != handle)
-                        {
-                            return;
-                        }
+                        owned = ReferenceEquals(_process, process) &&
+                            !_stopping && _mainWindowHandle == handle;
+                    }
+                    if (!owned)
+                    {
+                        if (WindowPositions != null) WindowPositions.Save(process);
+                        return;
                     }
 
                     if (NativeMethods.IsWindow(handle))
                     {
+                        if (WindowPositions != null) WindowPositions.Observe(process);
                         missingChecks = 0;
                     }
                     else if (++missingChecks >= 2)
                     {
                         try
                         {
-                            Stop();
+                            StopOwned(false, process);
                         }
                         catch (Exception ex)
                         {

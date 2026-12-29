@@ -238,12 +238,14 @@ namespace DexManager.Services
             DisplayName = displayName;
             FileSize = fileSize;
             IsDirectory = isDirectory;
+            if (!isDirectory) LastWriteTimeUtc = File.GetLastWriteTimeUtc(localPath);
         }
 
         internal string LocalPath { get; private set; }
         internal string RelativePath { get; private set; }
         internal string DisplayName { get; private set; }
         internal long FileSize { get; private set; }
+        internal DateTime LastWriteTimeUtc { get; private set; }
         internal bool IsDirectory { get; private set; }
     }
 }

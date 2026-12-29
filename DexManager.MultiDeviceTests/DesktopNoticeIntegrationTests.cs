@@ -147,8 +147,19 @@ internal static class DesktopNoticeIntegrationTests
             foreach (var window in secondary) window.Dispose();
         }
     }
-    [STAThread] private static int Main()
+    [STAThread] private static int Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == "--mock-mirror")
+        {
+            using (var window = new Form { Text = "Mirror fixture", StartPosition = FormStartPosition.Manual, Location = new Point(-20000,-20000) })
+            using (var timer = new System.Windows.Forms.Timer { Interval = 12000 })
+            {
+                timer.Tick += delegate { window.Close(); };
+                timer.Start();
+                Application.Run(window);
+            }
+            return 0;
+        }
         MainForm form = null;
         DeviceRuntimeServiceSet runtime = null;
         CaptureCoordinator captureCoordinator = null;
@@ -169,9 +180,10 @@ internal static class DesktopNoticeIntegrationTests
             settings.Features.AutoHideEnabled = false;
             var log = new LogService();
             var service = new SettingsService(log);
-            var runner = new ProcessRunner(log); runner.BlockNewProcessesForWindowsShutdown();
+            var runner = new ProcessRunner(log);
             var adbPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "unused-adb.exe");
             var scrcpyPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "unused-scrcpy.exe");
+            Check(!File.Exists(adbPath) && !File.Exists(scrcpyPath), "fixture cannot use actual phone tools");
             var adb = new AdbService(adbPath, 1000, runner, log);
             var path = new PathService(service, log, runner);
             var wifi = new WirelessAdbService(adb, service, settings, log);
@@ -200,6 +212,10 @@ internal static class DesktopNoticeIntegrationTests
             form.Shown -= (EventHandler)Delegate.CreateDelegate(typeof(EventHandler), form, shown);
             ShowOffscreen(form);
 
+            var panel=(Control)Field(form,"_phonePanel");
+            Check(Math.Abs(panel.Bottom-((Control)Field(form,"_startButton")).Bottom)<=1,"sensor panel and launch button aligned");
+            Check(typeof(MainForm).Assembly.GetManifestResourceInfo("DX.QR.dll")!=null,"QR dependency packaged for offline use");
+            Check(typeof(MainForm).Assembly.GetManifestResourceInfo("DX.QR.LICENSE.txt")!=null,"embedded QR license");
             SetField(form, "_selectedDeviceIdentity", "fixture-A"); Mode(form, 2);
             StartWithoutApp(form, 2);
             foreach (var slot in new[] { 0, 1, 3 })
@@ -247,6 +263,69 @@ internal static class DesktopNoticeIntegrationTests
             Mode(form, 0);
             Check(!NoticeVisible(form), "pending notice stays hidden in DeX");
 
+            Invoke(form, "DisplayMode", 4);
+            foreach (var id in new[] { "_resolutionBox", "_dpiBox", "_maxFpsBox", "_flexDisplayBox" })
+                Check(!((Control)Field(form, id)).Enabled, "mirror disabled " + id);
+            foreach (var id in new[] { "_bitRateBox", "_useHidKeyboardBox", "_useHidMouseBox", "_turnScreenOffBox", "_stayAwakeBox", "_forceStopAppBox" })
+                Check(((Control)Field(form, id)).Enabled, "mirror available " + id);
+            Check(((Control)Field(form, "_flexDisplayBox")).Visible, "mirror shows disabled dynamic size");
+            using (var image = new Bitmap(form.ClientSize.Width, form.ClientSize.Height))
+            {
+                form.DrawToBitmap(image, form.ClientRectangle);
+                image.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "mirror-layout.png"));
+            }
+            var before = settings.GetOrCreateDeviceRunSettings("fixture-A").Scrcpy.BitRate;
+            var bitrate = Field(form, "_bitRateBox");
+            var valueProperty = bitrate.GetType().GetProperty("Value");
+            valueProperty.SetValue(bitrate, Convert.ChangeType(17, valueProperty.PropertyType), null);
+            Invoke(form, "ApplyRunSettings", false);
+            var deviceProfile = settings.GetOrCreateDeviceRunSettings("fixture-A");
+            Check(deviceProfile.Scrcpy.BitRate == before && deviceProfile.MirrorOptions().BitRate == "17M", "mirror settings isolated from DeX");
+            Invoke(form, "DisplayMode", 0);
+            Check(((Control)Field(form, "_resolutionBox")).Enabled, "DeX resolution restored");
+            var single = runtime.SingleWindows;
+            var mockStart = new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, "--mock-mirror") { UseShellExecute=false, CreateNoWindow=true };
+            using (var mock = (Process)Invoke(single, "StartMirrorViewer", mockStart, "mirror-serial", "--shortcut-mod=lctrl --no-clipboard-autosync --always-on-top --record=\"sample clip.mp4\""))
+            {
+                Check(mockStart.Arguments.Contains("--no-clipboard-autosync") && mockStart.Arguments.Contains("--always-on-top") &&
+                    mockStart.Arguments.Contains("--record=\"sample clip.mp4\""), "mirror forwards extra arguments with quotes");
+                try
+                {
+                    var wait = Stopwatch.StartNew();
+                    while (wait.ElapsedMilliseconds < 4000 && mock.MainWindowHandle == IntPtr.Zero) { Thread.Sleep(30); mock.Refresh(); }
+                    Invoke(single, "ObserveMirror", mock);
+                    var handle = mock.MainWindowHandle;
+                    string serial; int display; int pid;
+                    Check(handle != IntPtr.Zero && single.ContainsWindowHandle(handle) && single.GetWindowHandles().Contains(handle), "mirror in keyboard, capture and auto hide targets");
+                    Check(single.TryGetWindowTarget(handle, out serial, out pid) && pid==mock.Id && serial=="mirror-serial","mirror process identity");
+                    Check(single.TryGetAdbTargetForWindow(handle,out serial,out display) && display==0 && serial=="mirror-serial","mirror ADB display zero");
+                    Check(single.TryGetCachedDisplayForWindow(handle,out display) && display==0 && !single.ContainsWindowHandle(form.Handle),"mirror app rules reject unrelated window");
+                    Invoke(single, "DetachMirror", mock);
+                    Check(!single.ContainsWindowHandle(handle), "mirror detached before viewer exit");
+                }
+                finally { if (!mock.HasExited) { mock.Kill(); mock.WaitForExit(3000); } }
+            }
+            runner.BlockNewProcessesForWindowsShutdown();
+            bool rejected = false;
+            try { Invoke(single, "StartMirrorViewer", mockStart, "mirror-serial", ""); }
+            catch (TargetInvocationException ex) { rejected = ex.InnerException is OperationCanceledException; }
+            Check(rejected, "shutdown blocks new mirror processes");
+            var editor = (Control)Field(form, "_additionalArgumentsBox");
+            var desktopMode = (CheckBox)Field(form, "_vdDesktop");
+            editor.Visible = true;
+            Mode(form, 1);
+            Check(!desktopMode.Visible, "desktop checkbox hidden for single-window mode");
+            editor.Text = "--fullscreen --no-audio --vd-desktop-mode";
+            Invoke(form, "ApplyRunSettings", false);
+            Mode(form, 2);
+            Check(!desktopMode.Visible && !editor.Text.Contains("--vd-desktop-mode"), "second slot independent");
+            Mode(form, 1);
+            Check(!desktopMode.Visible && editor.Text == "--fullscreen --no-audio --vd-desktop-mode", "manual desktop option preserved");
+            Mode(form, 4);
+            Check(!desktopMode.Visible, "desktop mode hidden for mirror");
+            Mode(form, 0);
+            Check(!desktopMode.Visible, "desktop mode hidden for DeX");
+            editor.Visible = false;
             VerifyRelaunch(form);
             VerifyAttachedWindows(form, service, settings, adb, wifi, log, environment, runtime);
 

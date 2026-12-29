@@ -24,7 +24,6 @@ namespace DexManager.Services
         private const int CancelBurstMilliseconds = 1000;
         private const int ShortAdbTimeoutMs = 5000;
         private const int FinalCommitRecoveryAttempts = 6;
-        private const int StaleCleanupCooldownMilliseconds = 5000;
         private const int ProcessPollMilliseconds = 100;
         private const int OutputDrainTimeoutMs = 2000;
         private const int MaximumVisibleQueueItems = 5;
@@ -57,7 +56,6 @@ namespace DexManager.Services
         private int _shutdownRequested;
         private int _disposed;
         private bool _proxyMissingLogged;
-        private DateTime _lastStaleCleanupUtc = DateTime.MinValue;
         private long _progressSequence;
 
         public FileTransferCoordinator(
@@ -113,8 +111,7 @@ namespace DexManager.Services
             {
                 var directory = NormalizeRemoteDirectory(
                     _settings.Paths.FileTransferTargetFolder);
-                if (CanCleanupStaleTransferArtifacts())
-                    CleanupStaleRemoteTransferArtifacts(serial, directory);
+                // Only remove exact paths tracked by a transfer. A filename alone cannot prove ownership.
                 try
                 {
                     var script = new StringBuilder();
@@ -143,51 +140,6 @@ namespace DexManager.Services
             }
         }
 
-        private bool CanCleanupStaleTransferArtifacts()
-        {
-            lock (_syncRoot)
-            {
-                return _sessions.Count == 0 &&
-                    _requests.Count == 0 &&
-                    (DateTime.UtcNow - _lastStaleCleanupUtc)
-                        .TotalMilliseconds >=
-                        StaleCleanupCooldownMilliseconds;
-            }
-        }
-
-        private void CleanupStaleRemoteTransferArtifacts(
-            string serial,
-            string directory)
-        {
-            try
-            {
-                var script = new StringBuilder();
-                script.AppendLine("set -e");
-                AppendDecodedVariable(script, "dir", directory);
-                script.AppendLine("rm -f /sdcard/.dxm-file-*.part");
-                script.AppendLine("for path in \"$dir\"/.dxm-dir-*.part; do");
-                script.AppendLine("  [ -e \"$path\" ] || continue");
-                script.AppendLine("  rm -rf \"$path\"");
-                script.AppendLine("done");
-                script.AppendLine(
-                    "rm -f /data/local/tmp/.dxm-commit-*.result");
-                var result = RunCleanupScript(serial, script);
-                if (result.ExitCode == 0) return;
-                _logService.Warning(LocalizationService.Format(
-                    "Log.FileTransfer.TempCleanupFailed",
-                    GetCleanupFailure(directory, result)));
-            }
-            catch (Exception ex)
-            {
-                _logService.Warning(LocalizationService.Format(
-                    "Log.FileTransfer.TempCleanupFailed",
-                    ex.Message));
-            }
-            finally
-            {
-                lock (_syncRoot) _lastStaleCleanupUtc = DateTime.UtcNow;
-            }
-        }
 
         public string BeginSession(
             string serial,
